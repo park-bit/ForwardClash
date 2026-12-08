@@ -26,6 +26,7 @@ final class Api {
         conn.setRequestMethod(method);
         conn.setUseCaches(false);
         conn.setRequestProperty("X-Token", cfg.token());
+        conn.setRequestProperty("X-Device-Name", Config.deviceName());
         return conn;
     }
 

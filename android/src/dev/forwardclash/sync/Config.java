@@ -2,10 +2,13 @@ package dev.forwardclash.sync;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /** Small wrapper around SharedPreferences: PC address, token and sync switches. */
 final class Config {
@@ -28,6 +31,27 @@ final class Config {
 
     String token() {
         return prefs.getString("token", "").trim();
+    }
+
+    String deviceId() {
+        String id = prefs.getString("deviceId", "");
+        if (id == null || id.isEmpty()) {
+            id = "and-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            prefs.edit().putString("deviceId", id).apply();
+        }
+        return id;
+    }
+
+    static String deviceName() {
+        String mfg = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        if (!mfg.isEmpty() && !model.isEmpty()) {
+            if (model.toLowerCase(Locale.US).startsWith(mfg.toLowerCase(Locale.US))) {
+                return model;
+            }
+            return mfg + " " + model;
+        }
+        return model.isEmpty() ? "Android Phone" : model;
     }
 
     String base() {

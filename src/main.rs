@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod clip;
+mod devices;
 mod files;
 mod mirror;
 #[cfg(windows)]
@@ -26,12 +27,15 @@ form-action 'none'; frame-ancestors 'none'";
 
 pub struct App {
     pub token: String,
+    pub lan_ip: String,
+    pub port: u16,
     pub clipboard: Mutex<Option<arboard::Clipboard>>,
     pub system: Mutex<sysinfo::System>,
     pub inbox: PathBuf,
     pub outbox: PathBuf,
     pub data_dir: PathBuf,
     pub phone_ip: Mutex<Option<String>>,
+    pub devices: devices::DeviceHub,
 }
 
 impl App {
@@ -39,6 +43,7 @@ impl App {
         if ip.is_empty() || ip == "127.0.0.1" || ip == "::1" {
             return;
         }
+        self.devices.seed_known_ip(Some(ip));
         let mut guard = lock(&self.phone_ip);
         if guard.as_deref() == Some(ip) {
             return;
@@ -219,10 +224,22 @@ fn handle(app: &App, mut req: Request) {
             "application/manifest+json",
             MANIFEST.as_bytes().to_vec(),
         ),
-        _ if !authorised(app, &req) => fail(401, "not paired - scan the QR code again"),
+        (Method::Get, "/api/pair/auto") => devices::auto_token(app, &req),
+        (Method::Post, "/api/pair/request") => devices::request_pair(app, &mut req),
+        (Method::Get, "/api/pair/poll") => devices::poll_pair(app, &url),
+        _ if !authorised(app, &req) => fail(401, "not paired - connect from PC or scan QR"),
         _ => {
+            let dev_name = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("X-Device-Name"))
+                .map(|h| h.value.as_str().to_string());
             if let Some(addr) = req.remote_addr() {
-                app.remember_phone_ip(&addr.ip().to_string());
+                let ip = addr.ip().to_string();
+                app.remember_phone_ip(&ip);
+                if let Some(name) = dev_name.as_deref() {
+                    app.devices.record_paired_name(&ip, name);
+                }
             }
             match (req.method().clone(), path) {
                 (Method::Get, "/api/clip") => clip::get(app),
@@ -233,6 +250,8 @@ fn handle(app: &App, mut req: Request) {
                 (Method::Get, "/api/download") => files::download(app, &url),
                 (Method::Post, "/api/upload") => files::upload(app, &mut req, &url),
                 (Method::Get, "/api/processes") => processes(app),
+                (Method::Get, "/api/devices") => devices::list_json(app),
+                (Method::Post, "/api/devices/connect") => devices::connect_http(app, &mut req),
                 (Method::Post, "/api/mirror") => mirror::start(app, &mut req),
                 _ => fail(404, "not found"),
             }
@@ -388,14 +407,20 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // the first phone poll does not report a bogus 100%.
     std::thread::sleep(Duration::from_millis(250));
     system.refresh_cpu_usage();
+    let ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
+    let devices = devices::DeviceHub::default();
+    devices.seed_known_ip(saved_ip.as_deref());
     let app = Arc::new(App {
         token,
+        lan_ip: ip.clone(),
+        port,
         clipboard: Mutex::new(arboard::Clipboard::new().ok()),
         system: Mutex::new(system),
         inbox: base.join("received"),
         outbox: base.join("send"),
         data_dir,
         phone_ip: Mutex::new(saved_ip),
+        devices,
     });
     std::fs::create_dir_all(&app.inbox)?;
     std::fs::create_dir_all(&app.outbox)?;
@@ -405,7 +430,6 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "cannot open port {port}: {e}. Is ForwardClash already running?"
         ))
     })?);
-    let ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
     let pairing_token = &app.token;
     let url = format!("http://{ip}:{port}/#{pairing_token}");
 
@@ -425,7 +449,12 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     println!();
 
     #[cfg(windows)]
-    tray::spawn(app.clone(), url);
+    {
+        devices::spawn(app.clone(), tray::notify_devices_changed);
+        tray::spawn(app.clone(), url);
+    }
+    #[cfg(not(windows))]
+    devices::spawn(app.clone(), || {});
 
     let workers = (0..4).map(|_| {
         let (app, server) = (app.clone(), server.clone());

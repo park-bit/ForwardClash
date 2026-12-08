@@ -2,14 +2,16 @@ use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::devices::DeviceView;
 use crate::{qr_svg, App};
 
 const ICON_PNG: &[u8] = include_bytes!("icon.png");
 
 const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
+const WM_DEVICES_UPDATED: u32 = WM_APP + 2;
 const WM_COMMAND: u32 = 0x0111;
 const WM_DESTROY: u32 = 0x0002;
 const WM_CLOSE: u32 = 0x0010;
@@ -52,7 +54,9 @@ const DT_SINGLELINE: u32 = 0x0000_0020;
 
 const SW_HIDE: i32 = 0;
 const SW_SHOWNORMAL: i32 = 1;
+const SW_SHOW: i32 = 5;
 const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOACTIVATE: u32 = 0x0010;
 const SPI_GETWORKAREA: u32 = 0x0030;
 const TRANSPARENT: i32 = 1;
 const PS_SOLID: i32 = 0;
@@ -72,12 +76,17 @@ const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 const DWMWCP_ROUNDSMALL: u32 = 3;
 
 const CLR_BG: u32 = 0x0010_0D0B;
+const CLR_CARD: u32 = 0x001C_1613;
 const CLR_BTN: u32 = 0x0022_1A16;
 const CLR_BTN_DOWN: u32 = 0x0030_241F;
 const CLR_BORDER: u32 = 0x0036_2B26;
 const CLR_ACCENT: u32 = 0x00EB_6325;
 const CLR_ACCENT_DOWN: u32 = 0x00D8_4E1D;
 const CLR_ACCENT_BORDER: u32 = 0x00F6_823B;
+const CLR_PENDING: u32 = 0x0038_2016;
+const CLR_PENDING_DOWN: u32 = 0x004A_2B1D;
+const CLR_GREEN: u32 = 0x005E_C522;
+const CLR_BLUE_DOT: u32 = 0x00FA_A560;
 const CLR_QUIT: u32 = 0x0015_131D;
 const CLR_QUIT_DOWN: u32 = 0x001A_172D;
 const CLR_QUIT_BORDER: u32 = 0x002B_265C;
@@ -106,6 +115,11 @@ const CMD_MIRROR: usize = 1005;
 const CMD_STARTUP: usize = 1006;
 const CMD_HIDE: usize = 1007;
 const CMD_QUIT: usize = 1008;
+const IDC_DEVICES_TITLE: usize = 1009;
+const CMD_DEV_0: usize = 1010;
+const CMD_DEV_1: usize = 1011;
+const CMD_DEV_2: usize = 1012;
+const MAX_DEVICE_SLOTS: usize = 3;
 
 struct TrayState {
     app: Arc<App>,
@@ -113,10 +127,12 @@ struct TrayState {
 }
 
 static STATE: OnceLock<TrayState> = OnceLock::new();
+static PANEL_DEVICES: OnceLock<Mutex<Vec<DeviceView>>> = OnceLock::new();
+static PANEL_NOTE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static PANEL_HWND: AtomicIsize = AtomicIsize::new(0);
 static PANEL_W: AtomicIsize = AtomicIsize::new(336);
-static PANEL_H: AtomicIsize = AtomicIsize::new(416);
+static PANEL_H: AtomicIsize = AtomicIsize::new(500);
 static BG_BRUSH: AtomicIsize = AtomicIsize::new(0);
 
 #[repr(C)]
@@ -247,6 +263,7 @@ extern "system" {
         height: i32,
     ) -> i32;
     fn SelectObject(hdc: *mut c_void, object: *mut c_void) -> *mut c_void;
+    fn Ellipse(hdc: *mut c_void, left: i32, top: i32, right: i32, bottom: i32) -> i32;
     fn SetBkMode(hdc: *mut c_void, mode: i32) -> i32;
     fn SetTextColor(hdc: *mut c_void, color: u32) -> u32;
 }
@@ -289,6 +306,7 @@ extern "system" {
         rect: *mut Rect,
         format: u32,
     ) -> i32;
+    fn EnableWindow(hwnd: *mut c_void, enable: i32) -> i32;
     fn FillRect(hdc: *mut c_void, rect: *const Rect, brush: *mut c_void) -> i32;
     fn GetCursorPos(point: *mut Point) -> i32;
     fn GetDlgCtrlID(hwnd: *mut c_void) -> i32;
@@ -563,12 +581,63 @@ fn launch_mirror(app: Arc<App>) {
     });
 }
 
+fn devices_cache() -> &'static Mutex<Vec<DeviceView>> {
+    PANEL_DEVICES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn panel_note() -> &'static Mutex<Option<String>> {
+    PANEL_NOTE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn notify_devices_changed() {
+    let hwnd = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+    if !hwnd.is_null() {
+        // SAFETY: posting custom message to the tray panel HWND is thread-safe.
+        unsafe {
+            PostMessageW(hwnd, WM_DEVICES_UPDATED, 0, 0);
+        }
+    }
+}
+
+fn connect_device_slot(slot: usize) {
+    let Some(state) = STATE.get() else { return };
+    let selected = crate::lock(devices_cache()).get(slot).cloned();
+    let Some(dev) = selected else { return };
+
+    *crate::lock(panel_note()) = Some(format!("Connecting {}...", dev.name));
+    let panel = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+    if !panel.is_null() {
+        refresh_panel(panel);
+    }
+
+    let app = state.app.clone();
+    std::thread::spawn(move || {
+        let msg = match crate::devices::connect_by_id(&app, &dev.id) {
+            Ok(updated) => format!("Connected: {}", updated.name),
+            Err(err) => err,
+        };
+        *crate::lock(panel_note()) = Some(msg);
+        notify_devices_changed();
+    });
+}
+
 fn show_menu(hwnd: *mut c_void) {
     // SAFETY: Win32 popup menu APIs on the tray window's own thread.
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return;
+        }
+        if let Some(state) = STATE.get() {
+            let devs = crate::devices::snapshot(&state.app);
+            *crate::lock(devices_cache()) = devs.clone();
+            if !devs.is_empty() {
+                for (i, dev) in devs.iter().take(MAX_DEVICE_SLOTS).enumerate() {
+                    let w = wide(&dev.display_label());
+                    AppendMenuW(menu, MF_STRING, CMD_DEV_0 + i, w.as_ptr());
+                }
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            }
         }
         let startup_flags = if is_startup_enabled() {
             MF_STRING | MF_CHECKED
@@ -796,6 +865,40 @@ fn build_panel(
         );
         y += scale(dpi, 42);
 
+        add_control(
+            hwnd,
+            h_instance,
+            ControlSpec {
+                class: "STATIC",
+                text: "Devices (click to connect)",
+                style: SS_LEFT,
+                id: IDC_DEVICES_TITLE,
+                x: pad,
+                y,
+                w: cw,
+                h: scale(dpi, 18),
+                font: body_font,
+            },
+        );
+
+        for slot in 0..MAX_DEVICE_SLOTS {
+            add_control(
+                hwnd,
+                h_instance,
+                ControlSpec {
+                    class: "BUTTON",
+                    text: "",
+                    style: BS_OWNERDRAW | WS_TABSTOP,
+                    id: CMD_DEV_0 + slot,
+                    x: pad,
+                    y,
+                    w: cw,
+                    h: scale(dpi, 34),
+                    font: body_font,
+                },
+            );
+        }
+
         let btn_h = scale(dpi, 34);
         let gap = scale(dpi, 8);
         let buttons = [
@@ -821,10 +924,8 @@ fn build_panel(
                     font: body_font,
                 },
             );
-            y += btn_h + gap;
         }
 
-        y += scale(dpi, 2);
         add_control(
             hwnd,
             h_instance,
@@ -840,7 +941,6 @@ fn build_panel(
                 font: body_font,
             },
         );
-        y += scale(dpi, 34);
 
         let half = (cw - gap) / 2;
         add_control(
@@ -873,14 +973,160 @@ fn build_panel(
                 font: body_font,
             },
         );
-        y += btn_h + pad;
 
-        let win_w = scale(dpi, 336);
-        let win_h = y + scale(dpi, 42);
-        PANEL_W.store(win_w as isize, Ordering::Relaxed);
-        PANEL_H.store(win_h as isize, Ordering::Relaxed);
-        SetWindowPos(hwnd, null_mut(), 0, 0, win_w, win_h, SWP_NOZORDER);
+        layout_panel(hwnd, 0);
         hwnd
+    }
+}
+
+unsafe fn layout_panel(hwnd: *mut c_void, device_count: usize) {
+    let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+    let pad = scale(dpi, 16);
+    let cw = scale(dpi, 288);
+    let btn_h = scale(dpi, 34);
+    let gap = scale(dpi, 8);
+    let mut y = scale(dpi, 14) + scale(dpi, 28) + scale(dpi, 42);
+
+    let dev_title = GetDlgItem(hwnd, IDC_DEVICES_TITLE as i32);
+    if !dev_title.is_null() {
+        SetWindowPos(
+            dev_title,
+            null_mut(),
+            pad,
+            y,
+            cw,
+            scale(dpi, 18),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+    y += scale(dpi, 22);
+
+    let visible_slots = device_count.clamp(1, MAX_DEVICE_SLOTS);
+    for slot in 0..MAX_DEVICE_SLOTS {
+        let ctrl = GetDlgItem(hwnd, (CMD_DEV_0 + slot) as i32);
+        if ctrl.is_null() {
+            continue;
+        }
+        if slot < visible_slots {
+            SetWindowPos(
+                ctrl,
+                null_mut(),
+                pad,
+                y,
+                cw,
+                btn_h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            ShowWindow(ctrl, SW_SHOW);
+            EnableWindow(ctrl, if device_count == 0 && slot == 0 { 0 } else { 1 });
+            InvalidateRect(ctrl, null(), 1);
+            y += btn_h + gap;
+        } else {
+            ShowWindow(ctrl, SW_HIDE);
+        }
+    }
+
+    y += scale(dpi, 4);
+    let buttons = [
+        CMD_OPEN_UI,
+        CMD_SHOW_QR,
+        CMD_OPEN_RECEIVED,
+        CMD_OPEN_SEND,
+        CMD_MIRROR,
+    ];
+    for id in buttons {
+        let ctrl = GetDlgItem(hwnd, id as i32);
+        if !ctrl.is_null() {
+            SetWindowPos(
+                ctrl,
+                null_mut(),
+                pad,
+                y,
+                cw,
+                btn_h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        y += btn_h + gap;
+    }
+
+    y += scale(dpi, 2);
+    let chk = GetDlgItem(hwnd, CMD_STARTUP as i32);
+    if !chk.is_null() {
+        SetWindowPos(
+            chk,
+            null_mut(),
+            pad,
+            y,
+            cw,
+            scale(dpi, 28),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        InvalidateRect(chk, null(), 1);
+    }
+    y += scale(dpi, 34);
+
+    let half = (cw - gap) / 2;
+    let hide_btn = GetDlgItem(hwnd, CMD_HIDE as i32);
+    if !hide_btn.is_null() {
+        SetWindowPos(
+            hide_btn,
+            null_mut(),
+            pad,
+            y,
+            half,
+            btn_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+    let quit_btn = GetDlgItem(hwnd, CMD_QUIT as i32);
+    if !quit_btn.is_null() {
+        SetWindowPos(
+            quit_btn,
+            null_mut(),
+            pad + half + gap,
+            y,
+            half,
+            btn_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+    y += btn_h + pad;
+
+    let win_w = scale(dpi, 336);
+    let win_h = y + scale(dpi, 42);
+    PANEL_W.store(win_w as isize, Ordering::Relaxed);
+    PANEL_H.store(win_h as isize, Ordering::Relaxed);
+    if IsWindowVisible(hwnd) != 0 {
+        let mut area = Rect {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 720,
+        };
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area, 0);
+        let margin = scale(dpi, 12);
+        let x = (area.right - win_w - margin).max(area.left);
+        let top_y = (area.bottom - win_h - margin).max(area.top);
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            x,
+            top_y,
+            win_w,
+            win_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    } else {
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            0,
+            0,
+            win_w,
+            win_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -960,6 +1206,92 @@ unsafe fn draw_item(dis: &DrawItemStruct) {
         return;
     }
 
+    if (CMD_DEV_0..CMD_DEV_0 + MAX_DEVICE_SLOTS).contains(&id) {
+        let slot = id - CMD_DEV_0;
+        let maybe_dev = crate::lock(devices_cache()).get(slot).cloned();
+        let (fill_c, border_c, dot_c, text_c, label) = match maybe_dev {
+            Some(dev) => {
+                let pending = dev.pending_pair_id.is_some() && !dev.paired;
+                let fill = if pending {
+                    if pressed {
+                        CLR_PENDING_DOWN
+                    } else {
+                        CLR_PENDING
+                    }
+                } else if pressed {
+                    CLR_BTN_DOWN
+                } else {
+                    CLR_BTN
+                };
+                let border = if pending || focused {
+                    CLR_ACCENT_BORDER
+                } else {
+                    CLR_BORDER
+                };
+                let dot = if pending {
+                    CLR_ACCENT
+                } else if dev.paired {
+                    CLR_GREEN
+                } else {
+                    CLR_BLUE_DOT
+                };
+                (fill, border, Some(dot), CLR_FG, dev.display_label())
+            }
+            None => (
+                CLR_CARD,
+                CLR_BORDER,
+                None,
+                CLR_MUTED,
+                "Searching for phones on Wi-Fi...".to_string(),
+            ),
+        };
+
+        let fill = CreateSolidBrush(fill_c);
+        let border = CreatePen(PS_SOLID, 1, border_c);
+        let old_b = SelectObject(hdc, fill);
+        let old_p = SelectObject(hdc, border);
+        let r = scale(dpi, 8);
+        RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, r, r);
+        SelectObject(hdc, old_b);
+        SelectObject(hdc, old_p);
+        DeleteObject(fill);
+        DeleteObject(border);
+
+        let mut txt_left = rc.left + scale(dpi, 12);
+        if let Some(dot) = dot_c {
+            let d = scale(dpi, 8);
+            let dx = rc.left + scale(dpi, 12);
+            let dy = rc.top + (rc.bottom - rc.top - d) / 2;
+            let dot_brush = CreateSolidBrush(dot);
+            let dot_pen = CreatePen(PS_SOLID, 1, dot);
+            let prev_b = SelectObject(hdc, dot_brush);
+            let prev_p = SelectObject(hdc, dot_pen);
+            Ellipse(hdc, dx, dy, dx + d, dy + d);
+            SelectObject(hdc, prev_b);
+            SelectObject(hdc, prev_p);
+            DeleteObject(dot_brush);
+            DeleteObject(dot_pen);
+            txt_left = dx + d + scale(dpi, 10);
+        }
+
+        let mut txt_rc = Rect {
+            left: txt_left,
+            top: rc.top,
+            right: rc.right - scale(dpi, 10),
+            bottom: rc.bottom,
+        };
+        SetTextColor(hdc, text_c);
+        let w = wide(&label);
+        DrawTextW(
+            hdc,
+            w.as_ptr(),
+            -1,
+            &mut txt_rc,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+        );
+        return;
+    }
+
     let (fill_c, border_c, text_c) = match id {
         CMD_OPEN_UI => (
             if pressed { CLR_ACCENT_DOWN } else { CLR_ACCENT },
@@ -1016,11 +1348,18 @@ fn hide_panel() {
 
 fn refresh_panel(hwnd: *mut c_void) {
     let Some(state) = STATE.get() else { return };
+    let devs = crate::devices::snapshot(&state.app);
+    let count = devs.len();
+    *crate::lock(devices_cache()) = devs;
+
     let base_url = state.url.split('#').next().unwrap_or(&state.url);
-    let phone = state
-        .app
-        .last_phone_ip()
-        .unwrap_or_else(|| "waiting for phone".into());
+    let note = crate::lock(panel_note()).clone();
+    let phone = note.unwrap_or_else(|| {
+        state
+            .app
+            .last_phone_ip()
+            .unwrap_or_else(|| "waiting for phone".into())
+    });
     let status = format!("Server: {base_url}\nPhone: {phone}");
     let status_w = wide(&status);
     // SAFETY: valid child control IDs on panel HWND on the tray thread.
@@ -1029,10 +1368,7 @@ fn refresh_panel(hwnd: *mut c_void) {
         if !label.is_null() {
             SetWindowTextW(label, status_w.as_ptr());
         }
-        let chk = GetDlgItem(hwnd, CMD_STARTUP as i32);
-        if !chk.is_null() {
-            InvalidateRect(chk, null(), 1);
-        }
+        layout_panel(hwnd, count);
     }
 }
 
@@ -1048,6 +1384,10 @@ fn toggle_panel() {
             return;
         }
         refresh_panel(hwnd);
+        if let Some(state) = STATE.get() {
+            let app = state.app.clone();
+            std::thread::spawn(move || crate::devices::refresh_adb(&app));
+        }
         let win_w = PANEL_W.load(Ordering::Relaxed) as i32;
         let win_h = PANEL_H.load(Ordering::Relaxed) as i32;
         let dpi = GetDpiForWindow(hwnd).max(96) as i32;
@@ -1124,7 +1464,11 @@ fn handle_command(cmd: usize, from_panel: bool) {
                 }
             }
         }
-        _ => {}
+        _ => {
+            if (CMD_DEV_0..CMD_DEV_0 + MAX_DEVICE_SLOTS).contains(&cmd) {
+                connect_device_slot(cmd - CMD_DEV_0);
+            }
+        }
     }
 }
 
@@ -1137,6 +1481,10 @@ unsafe extern "system" fn panel_proc(
     match msg {
         WM_CLOSE => {
             ShowWindow(hwnd, SW_HIDE);
+            0
+        }
+        WM_DEVICES_UPDATED => {
+            refresh_panel(hwnd);
             0
         }
         WM_CTLCOLORSTATIC => {

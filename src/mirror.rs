@@ -75,6 +75,20 @@ fn find_file_named(dir: &Path, target: &str, depth: u8) -> Option<PathBuf> {
     None
 }
 
+pub(crate) fn resolve_adb() -> PathBuf {
+    if let Some(scrcpy) = find_scrcpy() {
+        return adb_program(&scrcpy);
+    }
+    #[cfg(windows)]
+    if let Some(local) = dirs::data_local_dir() {
+        let link = local.join(r"Microsoft\WinGet\Links\adb.exe");
+        if link.is_file() {
+            return link;
+        }
+    }
+    PathBuf::from(if cfg!(windows) { "adb.exe" } else { "adb" })
+}
+
 fn adb_program(scrcpy: &Path) -> PathBuf {
     if let Some(parent) = scrcpy.parent() {
         if !parent.as_os_str().is_empty() {
@@ -87,7 +101,7 @@ fn adb_program(scrcpy: &Path) -> PathBuf {
     PathBuf::from("adb")
 }
 
-fn run_adb(adb: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_adb(adb: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(adb);
     cmd.args(args).stdin(Stdio::null());
     let out = no_window(&mut cmd).output().map_err(|_| {
@@ -100,27 +114,200 @@ fn run_adb(adb: &Path, args: &[&str]) -> Result<String, String> {
     ))
 }
 
-fn parse_adb_devices(output: &str) -> Vec<String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AdbDevice {
+    pub serial: String,
+    pub model: String,
+    pub is_usb: bool,
+    pub ip: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MdnsEntry {
+    pub instance: String,
+    pub target: String,
+    pub ip: Option<String>,
+    pub is_tls: bool,
+}
+
+fn target_ip(target: &str) -> Option<String> {
+    let (host, port) = target.rsplit_once(':')?;
+    if host.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(host.to_string())
+}
+
+pub(crate) fn parse_adb_devices_long(output: &str) -> Vec<AdbDevice> {
     output
         .lines()
         .filter_map(|line| {
             let mut parts = line.split_whitespace();
             let serial = parts.next()?;
             let state = parts.next()?;
-            (state == "device").then(|| serial.to_string())
+            if state != "device" {
+                return None;
+            }
+            let model = parts
+                .find_map(|tok| tok.strip_prefix("model:"))
+                .map(|m| m.replace('_', " "))
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| serial.to_string());
+            let is_usb = !serial.contains(':');
+            let ip = if is_usb { None } else { target_ip(serial) };
+            Some(AdbDevice {
+                serial: serial.to_string(),
+                model,
+                is_usb,
+                ip,
+            })
         })
         .collect()
 }
 
-fn parse_mdns_targets(output: &str) -> Vec<String> {
+pub(crate) fn parse_mdns_entries(output: &str) -> Vec<MdnsEntry> {
     output
         .lines()
-        .filter(|line| line.contains("_adb-tls-connect._tcp"))
         .filter_map(|line| {
-            let target = line.split_whitespace().last()?;
-            target.contains(':').then(|| target.to_string())
+            let mut parts = line.split_whitespace();
+            let instance = parts.next()?;
+            let service = parts.next()?;
+            let target = parts.next()?;
+            let is_tls = service.contains("_adb-tls-connect._tcp");
+            let is_tcp = service.contains("_adb._tcp");
+            if (!is_tls && !is_tcp) || !target.contains(':') {
+                return None;
+            }
+            Some(MdnsEntry {
+                instance: instance.to_string(),
+                target: target.to_string(),
+                ip: target_ip(target),
+                is_tls,
+            })
         })
         .collect()
+}
+
+fn parse_adb_devices(output: &str) -> Vec<String> {
+    parse_adb_devices_long(output)
+        .into_iter()
+        .map(|d| d.serial)
+        .collect()
+}
+
+fn parse_mdns_targets(output: &str) -> Vec<String> {
+    parse_mdns_entries(output)
+        .into_iter()
+        .filter(|e| e.is_tls)
+        .map(|e| e.target)
+        .collect()
+}
+
+pub(crate) fn scan_adb() -> (Vec<AdbDevice>, Vec<MdnsEntry>) {
+    let adb = resolve_adb();
+    let devs = run_adb(&adb, &["devices", "-l"])
+        .map(|out| parse_adb_devices_long(&out))
+        .unwrap_or_default();
+    let mdns = run_adb(&adb, &["mdns", "services"])
+        .map(|out| parse_mdns_entries(&out))
+        .unwrap_or_default();
+    (devs, mdns)
+}
+
+pub(crate) fn parse_wlan_ip(ip_route_output: &str) -> Option<String> {
+    ip_route_output
+        .lines()
+        .filter(|line| line.contains("wlan"))
+        .find_map(|line| {
+            line.split_whitespace()
+                .skip_while(|t| *t != "src")
+                .nth(1)
+                .filter(|ip| !ip.is_empty())
+                .map(str::to_string)
+        })
+}
+
+pub(crate) fn connect_adb_and_pair_app(
+    usb_serial: Option<&str>,
+    wifi_target: Option<&str>,
+    preferred_ip: Option<&str>,
+    pc_url: &str,
+    token: &str,
+) -> Option<String> {
+    let adb = resolve_adb();
+    let mut resolved_ip = preferred_ip
+        .map(str::to_string)
+        .or_else(|| wifi_target.and_then(target_ip));
+    let mut active_serial: Option<String> = None;
+
+    if let Some(usb) = usb_serial {
+        if resolved_ip.is_none() {
+            if let Ok(out) = run_adb(&adb, &["-s", usb, "shell", "ip", "route"]) {
+                resolved_ip = parse_wlan_ip(&out);
+            }
+        }
+        let has_5555 = wifi_target.is_some_and(|w| w.ends_with(":5555"));
+        if !has_5555 {
+            let _ = run_adb(&adb, &["-s", usb, "tcpip", "5555"]);
+            std::thread::sleep(Duration::from_millis(1200));
+        }
+        if let Some(ip) = resolved_ip.as_deref() {
+            let _ = run_adb(&adb, &["connect", &format!("{ip}:5555")]);
+        }
+        active_serial = Some(usb.to_string());
+    }
+
+    if let Some(target) = wifi_target {
+        if let Ok(out) = run_adb(&adb, &["connect", target]) {
+            if (out.contains("connected to") || out.contains("already connected"))
+                && active_serial.is_none()
+            {
+                active_serial = Some(target.to_string());
+            }
+        }
+    }
+
+    if active_serial.is_none() {
+        if let Some(ip) = resolved_ip.as_deref() {
+            let target = format!("{ip}:5555");
+            if let Ok(out) = run_adb(&adb, &["connect", &target]) {
+                if out.contains("connected to") || out.contains("already connected") {
+                    active_serial = Some(target);
+                }
+            }
+        }
+    }
+
+    if let Some(serial) = active_serial.as_deref() {
+        let pm_args = ["-s", serial, "shell", "pm", "path", "dev.forwardclash.sync"];
+        if let Ok(pm) = run_adb(&adb, &pm_args) {
+            if pm.contains("package:") {
+                let _ = run_adb(
+                    &adb,
+                    &[
+                        "-s",
+                        serial,
+                        "shell",
+                        "am",
+                        "start",
+                        "-n",
+                        "dev.forwardclash.sync/.SetupActivity",
+                        "--es",
+                        "pc",
+                        pc_url,
+                        "--es",
+                        "token",
+                        token,
+                        "--ez",
+                        "background",
+                        "true",
+                    ],
+                );
+            }
+        }
+    }
+
+    resolved_ip
 }
 
 fn matches_ip(serial: &str, ip: Option<&str>) -> bool {
@@ -264,7 +451,10 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches_ip, parse_adb_devices, parse_mdns_targets};
+    use super::{
+        matches_ip, parse_adb_devices, parse_adb_devices_long, parse_mdns_entries,
+        parse_mdns_targets, parse_wlan_ip,
+    };
 
     #[test]
     fn parses_online_adb_devices() {
@@ -276,10 +466,39 @@ mod tests {
     }
 
     #[test]
+    fn parses_adb_devices_with_model_and_transport() {
+        let raw = "List of devices attached\n\
+            3080861152000FC        device product:2011i model:I2011 device:2011 transport_id:5\n\
+            192.168.1.6:5555       device product:2011i model:Pixel_8 device:2011 transport_id:6\n";
+        let devs = parse_adb_devices_long(raw);
+        assert_eq!(devs.len(), 2);
+        assert_eq!(devs[0].model, "I2011");
+        assert!(devs[0].is_usb);
+        assert_eq!(devs[0].ip, None);
+        assert_eq!(devs[1].model, "Pixel 8");
+        assert!(!devs[1].is_usb);
+        assert_eq!(devs[1].ip.as_deref(), Some("192.168.1.6"));
+    }
+
+    #[test]
     fn parses_mdns_connect_services() {
-        let raw = "List of discovered mdns services\nadb-3080861152000FC-abc\t_adb-tls-connect._tcp.\t192.168.1.4:41234\nadb-pair\t_adb-tls-pairing._tcp.\t192.168.1.4:37890\n";
+        let raw = "List of discovered mdns services\n\
+            adb-3080861152000FC-abc\t_adb-tls-connect._tcp.\t192.168.1.4:41234\n\
+            adb-3080861152000FC-xyz\t_adb._tcp\t192.168.1.4:5555\n\
+            adb-pair\t_adb-tls-pairing._tcp.\t192.168.1.4:37890\n";
         assert_eq!(parse_mdns_targets(raw), vec!["192.168.1.4:41234"]);
+        let entries = parse_mdns_entries(raw);
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].is_tls);
+        assert!(!entries[1].is_tls);
         assert!(matches_ip("192.168.1.4:41234", Some("192.168.1.4")));
         assert!(!matches_ip("192.168.1.40:41234", Some("192.168.1.4")));
+    }
+
+    #[test]
+    fn parses_wlan_ip_from_route() {
+        let route = "10.205.60.140/30 dev rmnet_data2 proto kernel scope link src 10.205.60.142\n\
+            192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.6\n";
+        assert_eq!(parse_wlan_ip(route).as_deref(), Some("192.168.1.6"));
     }
 }

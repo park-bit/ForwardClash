@@ -118,7 +118,19 @@ section.on{display:block;animation:in .15s ease}
 .auth-card .logo{margin:0 auto 14px;width:48px;height:48px;border-radius:var(--radius)}
 .auth-card h2{display:block;font-size:18px;text-transform:none;letter-spacing:-.02em;color:var(--fg);margin:0 0 8px;font-weight:700}
 .auth-card p{color:var(--mut);font-size:14px;margin:0 0 16px;line-height:1.5}
-.host{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);background:var(--bg2);border:1px solid var(--line);padding:9px 10px;border-radius:var(--radius-sm);margin-bottom:16px;word-break:break-all}
+.host{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);background:var(--bg2);border:1px solid var(--line);padding:9px 10px;border-radius:var(--radius-sm);margin-bottom:14px;word-break:break-all}
+.dev-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:11px 12px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--line);color:var(--fg);font:500 14px/1.3 system-ui,sans-serif;cursor:pointer}
+.dev-row:hover{border-color:#3a4354;background:#1e232d}
+.dev-row.pending{background:#162038;border-color:#3b82f6}
+.dev-left{display:flex;align-items:center;gap:10px;min-width:0}
+.dev-left span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev-dot{width:8px;height:8px;border-radius:99px;flex:none;background:#60a5fa}
+.dev-dot.pending{background:var(--acc)}
+.dev-dot.paired{background:var(--ok)}
+.dev-badge{font-size:12px;color:var(--mut);white-space:nowrap}
+.dev-row.pending .dev-badge{color:#93c5fd;font-weight:600}
+.auth-split{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:8px;text-align:left}
+.auth-split summary{cursor:pointer;font-size:12px;color:var(--mut);text-align:center}
 button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (max-width:440px){.stats{grid-template-columns:1fr}}
 @media (max-width:360px){.grid2{grid-template-columns:1fr}}
@@ -190,18 +202,23 @@ button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-vis
 
   <section id="pc" role="tabpanel" aria-labelledby="tab-pc">
     <div class="stats">
-      <div class="stat"><span class="label">CPU</span><strong id="cpu">—</strong><div class="meter"><i id="cpuBar"></i></div></div>
-      <div class="stat"><span class="label">Memory</span><strong id="mem">—</strong><div class="meter"><i id="memBar"></i></div></div>
+      <div class="stat"><span class="label">CPU</span><strong id="cpu">-</strong><div class="meter"><i id="cpuBar"></i></div></div>
+      <div class="stat"><span class="label">Memory</span><strong id="mem">-</strong><div class="meter"><i id="memBar"></i></div></div>
     </div>
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-monitor"/></svg>Processes</h2><span id="procCount" class="hint"></span></div>
       <input id="search" type="search" placeholder="Search processes" autocomplete="off" spellcheck="false">
       <div id="procs" class="list"><div class="empty">Loading…</div></div>
     </div>
-    <p class="note" id="sysNote">—</p>
+    <p class="note" id="sysNote">-</p>
   </section>
 
   <section id="mirror" role="tabpanel" aria-labelledby="tab-mirror">
+    <div class="card">
+      <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-wifi"/></svg>Devices</h2><button id="refreshDevices" class="ghost" type="button"><svg aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button></div>
+      <div id="devicesList" class="list"><div class="empty">Searching for phones…</div></div>
+      <p class="note">Click a phone name to connect and pair it automatically without entering a token or hash.</p>
+    </div>
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-phone"/></svg>Mirror this phone</h2></div>
       <ol class="steps">
@@ -223,10 +240,16 @@ button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-vis
 <div id="auth" hidden>
   <div class="auth-card">
     <span class="logo"><svg aria-hidden="true"><use href="#i-link"/></svg></span>
-    <h2>Not paired</h2>
-    <p>This browser does not have the current pairing token. Scan the QR code in the PC window again, or open the link it prints.</p>
-    <div class="host" id="host">—</div>
-    <button id="retry" type="button">Try again</button>
+    <h2>Connect device</h2>
+    <p id="authHint">Waiting for approval. Click this phone's name on your PC to connect without a token or QR code.</p>
+    <label class="field" style="text-align:left">Device name<input id="devName" type="text" autocomplete="off" maxlength="48" placeholder="Phone"></label>
+    <div class="host" id="host">-</div>
+    <button id="reqPair" type="button">Request connection</button>
+    <details class="auth-split">
+      <summary>Or enter pairing token manually</summary>
+      <input id="manualTok" type="text" autocomplete="off" placeholder="32-character token">
+      <button id="useTok" class="ghost" type="button">Connect with token</button>
+    </details>
   </div>
 </div>
 
@@ -262,30 +285,85 @@ try {
 } catch {}
 
 let tab = 'clip', locked = false, busy = false, offline = false, imageKey = '';
-let toastTimer = 0, procs = [];
+let toastTimer = 0, procs = [], pairPollTimer = 0;
+
+function deviceId() {
+  let id = '';
+  try { id = localStorage.getItem('fc_dev_id') || ''; } catch {}
+  if (!id) {
+    id = 'web-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    try { localStorage.setItem('fc_dev_id', id); } catch {}
+  }
+  return id;
+}
+function detectDeviceName() {
+  const ua = navigator.userAgent || '';
+  const android = ua.match(/Android[^;)]*;\s*([^;)]+)/i);
+  if (android && android[1]) {
+    const clean = android[1].replace(/\s+Build\/.*$/i, '').trim();
+    if (clean && clean !== 'K') return clean;
+  }
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android Phone';
+  if (/Windows/i.test(ua)) return 'Windows Browser';
+  if (/Macintosh/i.test(ua)) return 'Mac Browser';
+  return 'Phone Browser';
+}
 
 // Scanning the QR again while the page is open only changes the hash, so pick
 // up the fresh token and unlock without a manual reload.
 addEventListener('hashchange', () => {
   if (!adoptToken(location.hash.slice(1))) return;
   history.replaceState(null, '', location.pathname + location.search);
-  locked = false;
-  offline = false;
-  $('auth').hidden = true;
-  setStatus('on', 'Connected');
-  tick();
+  unlock();
 });
 
 function setStatus(kind, text) {
   $('status').className = 'pill ' + kind;
   $('statusText').textContent = text;
 }
+function unlock() {
+  clearInterval(pairPollTimer);
+  pairPollTimer = 0;
+  locked = false;
+  offline = false;
+  $('auth').hidden = true;
+  setStatus('on', 'Connected');
+  tick();
+}
+async function submitPairRequest() {
+  const name = ($('devName').value || detectDeviceName()).trim() || 'Phone Browser';
+  $('devName').value = name;
+  $('authHint').textContent = 'Click "' + name + '" on your PC (tray menu or Devices tab) to connect.';
+  try {
+    await fetch('/api/pair/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: deviceId(), name })
+    });
+  } catch {}
+}
 function lock() {
   if (locked) return;
   locked = true;
   setStatus('off', 'Not paired');
   $('host').textContent = location.host;
+  if (!$('devName').value) $('devName').value = detectDeviceName();
   $('auth').hidden = false;
+  submitPairRequest();
+  clearInterval(pairPollTimer);
+  pairPollTimer = setInterval(async () => {
+    if (!locked) return;
+    try {
+      const r = await fetch('/api/pair/poll?id=' + encodeURIComponent(deviceId()));
+      const d = await r.json();
+      if (d && d.status === 'approved' && d.token && adoptToken(d.token)) {
+        unlock();
+        say('Connected to PC');
+      }
+    } catch {}
+  }, 1200);
 }
 function say(text, kind) {
   const el = $('msg');
@@ -435,17 +513,48 @@ async function refresh() {
     if (pc.uptime) bits.push('up ' + uptime(pc.uptime));
     $('sysNote').textContent = bits.join(' · ');
     renderProcs();
+  } else if (tab === 'mirror') {
+    const info = await (await api('/api/devices')).json();
+    renderDevices(info.devices || []);
   }
   offline = false;
   setStatus('on', 'Connected');
 }
 
-async function tick() {
-  if (locked || busy) return;
-  if (tab === 'mirror') {
-    setStatus(offline ? 'off' : 'on', offline ? 'Offline' : 'Connected');
+function renderDevices(list) {
+  if (!list.length) {
+    $('devicesList').replaceChildren(empty('No phones detected yet. Plug in USB or open the app on the same Wi-Fi.'));
     return;
   }
+  const rows = list.map(dev => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dev-row' + (dev.pending ? ' pending' : '');
+    const left = document.createElement('span');
+    left.className = 'dev-left';
+    const dot = document.createElement('span');
+    dot.className = 'dev-dot' + (dev.pending ? ' pending' : dev.paired ? ' paired' : '');
+    const name = document.createElement('span');
+    name.textContent = dev.name;
+    left.append(dot, name);
+    const badge = document.createElement('span');
+    badge.className = 'dev-badge';
+    badge.textContent = dev.transport || 'Connect';
+    btn.append(left, badge);
+    btn.onclick = () => withBusy(btn, async () => {
+      try {
+        await api('/api/devices/connect', { id: dev.id });
+        say('Connected ' + dev.name);
+        await refresh();
+      } catch (err) { handle(err); }
+    });
+    return btn;
+  });
+  $('devicesList').replaceChildren(...rows);
+}
+
+async function tick() {
+  if (locked || busy) return;
   busy = true;
   try {
     await refresh();
@@ -457,7 +566,7 @@ async function tick() {
     if (!offline) {
       offline = true;
       setStatus('off', 'Offline');
-      say('Connection lost — retrying…', 'err');
+      say('Connection lost, retrying...', 'err');
     }
   } finally {
     busy = false;
@@ -554,9 +663,9 @@ async function uploadFiles(files) {
             const data = JSON.parse(xhr.responseText);
             if (data.error) message = data.error;
           } catch {}
-          reject(new Error(message + ' — ' + file.name));
+          reject(new Error(message + ' - ' + file.name));
         };
-        xhr.onerror = () => reject(new Error('Connection lost — ' + file.name));
+        xhr.onerror = () => reject(new Error('Connection lost - ' + file.name));
         xhr.send(file);
       });
       bar.value = 1;
@@ -609,6 +718,12 @@ $('refreshFiles').onclick = () => withBusy($('refreshFiles'), async () => {
   } catch (err) { handle(err); }
 });
 $('search').addEventListener('input', renderProcs);
+$('refreshDevices').onclick = () => withBusy($('refreshDevices'), async () => {
+  try {
+    await refresh();
+    say('Device list refreshed');
+  } catch (err) { handle(err); }
+});
 $('go').onclick = () => withBusy($('go'), async () => {
   try {
     const body = {
@@ -621,19 +736,33 @@ $('go').onclick = () => withBusy($('go'), async () => {
     say('Mirroring window opened on the PC');
   } catch (err) { handle(err); }
 });
-$('retry').onclick = () => location.reload();
+$('reqPair').onclick = () => submitPairRequest();
+$('useTok').onclick = () => {
+  const val = $('manualTok').value.trim();
+  if (!val) return say('Paste the 32-character token first', 'err');
+  if (adoptToken(val)) unlock();
+};
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) tick();
 });
 window.addEventListener('online', () => tick());
 
-function start() {
+async function start() {
+  if (!token) {
+    try {
+      const r = await fetch('/api/pair/auto');
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.token) adoptToken(d.token);
+      }
+    } catch {}
+  }
   if (!token) {
     lock();
-    return;
+  } else {
+    tick();
   }
-  tick();
   setInterval(() => {
     if (!document.hidden) tick();
   }, 2500);

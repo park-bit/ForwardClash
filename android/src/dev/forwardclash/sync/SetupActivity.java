@@ -26,6 +26,24 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+
 /** One-time setup screen. After saving, sync runs entirely in the background. */
 public class SetupActivity extends Activity {
     private static final int COLOR_BG = 0xFF0B0D10;
@@ -44,8 +62,11 @@ public class SetupActivity extends Activity {
     private CheckBox clipToggle;
     private CheckBox fileToggle;
     private CheckBox mediaToggle;
+    private TextView pairHintView;
     private TextView statusView;
     private TextView clipboardView;
+    private volatile boolean alive = true;
+    private Thread discoveryThread;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -57,12 +78,26 @@ public class SetupActivity extends Activity {
         fillFromConfig();
         applyIntent(getIntent());
         requestNeededPermissions();
+        if (!cfg.configured()) {
+            startAutoDiscovery();
+        } else {
+            pairHintView.setText("Paired as " + Config.deviceName() + ". Tap below to re-pair another PC.");
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refreshStatus();
+    }
+
+    @Override
+    protected void onDestroy() {
+        alive = false;
+        if (discoveryThread != null) {
+            discoveryThread.interrupt();
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -102,24 +137,39 @@ public class SetupActivity extends Activity {
         root.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("Runs in the background: phone <-> PC clipboard, files from the PC, "
-                + "and new camera photos/videos. Set it up once.");
+        intro.setText("Background clipboard, file sync, and camera uploads with your PC.");
         intro.setTextColor(COLOR_MUTED);
         intro.setTextSize(13);
         intro.setLineSpacing(dp(2), 1.0f);
         intro.setPadding(0, dp(6), 0, dp(16));
         root.addView(intro);
 
+        LinearLayout pairCard = card(root, "Quick connect");
+        pairHintView = new TextView(this);
+        pairHintView.setText("Finding ForwardClash on your Wi-Fi...");
+        pairHintView.setTextColor(COLOR_TEXT);
+        pairHintView.setTextSize(13);
+        pairHintView.setLineSpacing(dp(2), 1.0f);
+        pairHintView.setBackground(box(COLOR_SURFACE, COLOR_BORDER, dp(6)));
+        pairHintView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.bottomMargin = dp(10);
+        pairCard.addView(pairHintView, hintParams);
+
+        Button findPc = button(pairCard, "Find PC on Wi-Fi", true, 0);
+        findPc.setOnClickListener(v -> startAutoDiscovery());
+
         LinearLayout connCard = card(root, "Connection");
-        hostField = field(connCard, "PC address", "192.168.1.11", InputType.TYPE_CLASS_TEXT);
+        hostField = field(connCard, "PC address", "auto-detected on Wi-Fi", InputType.TYPE_CLASS_TEXT);
         portField = field(connCard, "Port", "8765", InputType.TYPE_CLASS_NUMBER);
-        tokenField = field(connCard, "Pairing token (32 hex)", "from the PC console", InputType.TYPE_CLASS_TEXT);
+        tokenField = field(connCard, "Pairing token (auto-filled when you click this phone on PC)", "optional if auto-paired", InputType.TYPE_CLASS_TEXT);
 
         clipToggle = check(connCard, "Clipboard both ways");
         fileToggle = check(connCard, "Save new PC files to Download/ForwardClash");
         mediaToggle = check(connCard, "Upload new camera photos/videos to the PC");
 
-        Button save = button(connCard, "Save and start", true, dp(14));
+        Button save = button(connCard, "Save and start", !cfg.configured() ? false : true, dp(14));
         save.setOnClickListener(v -> save(true));
 
         LinearLayout statusCard = card(root, "Status & permissions");
@@ -233,7 +283,7 @@ public class SetupActivity extends Activity {
         return boxView;
     }
 
-    private Button button(LinearLayout parent, String label, boolean primary, int gapTopOrBottom) {
+    private Button button(LinearLayout parent, String label, boolean primary, int gapTop) {
         Button btn = new Button(this);
         btn.setText(label);
         btn.setAllCaps(false);
@@ -248,10 +298,9 @@ public class SetupActivity extends Activity {
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (primary) {
-            params.topMargin = gapTopOrBottom;
-        } else {
-            params.bottomMargin = gapTopOrBottom;
+        params.topMargin = gapTop;
+        if (!primary && gapTop == 0) {
+            params.topMargin = dp(6);
         }
         parent.addView(btn, params);
         return btn;
@@ -267,6 +316,165 @@ public class SetupActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    // ----------------------------------------------------------- auto-discovery
+
+    private void startAutoDiscovery() {
+        if (discoveryThread != null) {
+            discoveryThread.interrupt();
+        }
+        setPairHint("Searching Wi-Fi for ForwardClash PC...");
+        discoveryThread = new Thread(this::discoverLoop, "forwardclash-discover");
+        discoveryThread.start();
+    }
+
+    private void setPairHint(String msg) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed() && pairHintView != null) {
+                pairHintView.setText(msg);
+            }
+        });
+    }
+
+    private void discoverLoop() {
+        String id = cfg.deviceId();
+        String name = Config.deviceName();
+        String host = null;
+        int port = Config.DEFAULT_PORT;
+        String pcName = "PC";
+
+        try (DatagramSocket sock = new DatagramSocket()) {
+            sock.setBroadcast(true);
+            sock.setSoTimeout(1200);
+            byte[] payload = new JSONObject()
+                    .put("app", "ForwardClash")
+                    .put("id", id)
+                    .put("name", name)
+                    .toString()
+                    .getBytes(StandardCharsets.UTF_8);
+
+            List<InetAddress> targets = broadcastAddresses();
+            byte[] buf = new byte[2048];
+            for (int attempt = 0; attempt < 4 && alive && !Thread.currentThread().isInterrupted(); attempt++) {
+                for (InetAddress addr : targets) {
+                    try {
+                        DatagramPacket pkt = new DatagramPacket(payload, payload.length, addr, Config.DEFAULT_PORT + 1);
+                        sock.send(pkt);
+                    } catch (Exception ignored) {
+                    }
+                }
+                try {
+                    DatagramPacket resp = new DatagramPacket(buf, buf.length);
+                    sock.receive(resp);
+                    JSONObject json = new JSONObject(new String(resp.getData(), 0, resp.getLength(), StandardCharsets.UTF_8));
+                    if ("ForwardClash".equals(json.optString("app"))) {
+                        host = json.optString("host", resp.getAddress().getHostAddress());
+                        port = json.optInt("port", Config.DEFAULT_PORT);
+                        pcName = json.optString("pc", host);
+                        break;
+                    }
+                } catch (SocketTimeoutException ignored) {
+                }
+            }
+        } catch (Exception e) {
+            setPairHint("Could not scan Wi-Fi: " + e.getMessage());
+            return;
+        }
+
+        if (host == null || host.isEmpty()) {
+            setPairHint("No ForwardClash PC found on this Wi-Fi. Make sure ForwardClash is running on your PC.");
+            return;
+        }
+
+        final String foundHost = host;
+        final int foundPort = port;
+        final String foundPc = pcName;
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                hostField.setText(foundHost);
+                portField.setText(String.valueOf(foundPort));
+            }
+        });
+
+        try {
+            String base = "http://" + foundHost + ":" + foundPort;
+            byte[] body = new JSONObject().put("id", id).put("name", name).toString().getBytes(StandardCharsets.UTF_8);
+            httpCall(base + "/api/pair/request", "POST", body);
+            setPairHint("Found " + foundPc + " (" + foundHost + "). Click \"" + name + "\" on your PC to connect.");
+
+            for (int i = 0; i < 90 && alive && !Thread.currentThread().isInterrupted(); i++) {
+                Thread.sleep(1200);
+                String raw = httpCall(base + "/api/pair/poll?id=" + Uri.encode(id), "GET", null);
+                JSONObject poll = new JSONObject(raw);
+                if ("approved".equals(poll.optString("status"))) {
+                    String tok = poll.optString("token", "");
+                    if (tok.length() == 32) {
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                tokenField.setText(tok);
+                                save(true);
+                                pairHintView.setText("Connected to " + foundPc);
+                            }
+                        });
+                        return;
+                    }
+                }
+            }
+            setPairHint("Timed out waiting for PC click. Tap \"Find PC on Wi-Fi\" to try again.");
+        } catch (InterruptedException ignored) {
+        } catch (Exception e) {
+            setPairHint("PC found at " + foundHost + ", wait error: " + e.getMessage());
+        }
+    }
+
+    private List<InetAddress> broadcastAddresses() {
+        List<InetAddress> list = new ArrayList<>();
+        try {
+            list.add(InetAddress.getByName("255.255.255.255"));
+            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
+            while (nics != null && nics.hasMoreElements()) {
+                NetworkInterface nic = nics.nextElement();
+                if (!nic.isUp() || nic.isLoopback()) {
+                    continue;
+                }
+                for (InterfaceAddress ia : nic.getInterfaceAddresses()) {
+                    InetAddress bcast = ia.getBroadcast();
+                    if (bcast != null && !list.contains(bcast)) {
+                        list.add(bcast);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    private static String httpCall(String target, String method, byte[] body) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
+        conn.setConnectTimeout(4000);
+        conn.setReadTimeout(4000);
+        conn.setRequestMethod(method);
+        conn.setUseCaches(false);
+        try {
+            if (body != null) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(body);
+                }
+            }
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            conn.disconnect();
+        }
     }
 
     // -------------------------------------------------------------------- state
@@ -343,6 +551,10 @@ public class SetupActivity extends Activity {
         }
         if (pc != null && token != null) {
             save(true);
+            if (intent.getBooleanExtra("background", false)) {
+                moveTaskToBack(true);
+                finish();
+            }
         }
     }
 
