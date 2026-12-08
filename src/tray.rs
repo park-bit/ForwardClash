@@ -569,11 +569,9 @@ fn make_font(dpi: i32, px: i32, weight: i32) -> *mut c_void {
     }
 }
 
-fn add_control(
-    parent: *mut c_void,
-    h_instance: *mut c_void,
-    class: &str,
-    text: &str,
+struct ControlSpec<'a> {
+    class: &'a str,
+    text: &'a str,
     style: u32,
     id: usize,
     x: i32,
@@ -581,27 +579,29 @@ fn add_control(
     w: i32,
     h: i32,
     font: *mut c_void,
-) {
-    let cls = wide(class);
-    let txt = wide(text);
+}
+
+fn add_control(parent: *mut c_void, h_instance: *mut c_void, spec: ControlSpec<'_>) {
+    let cls = wide(spec.class);
+    let txt = wide(spec.text);
     // SAFETY: creates a child control on the parent window and assigns a valid font handle.
     unsafe {
         let ctrl = CreateWindowExW(
             0,
             cls.as_ptr(),
             txt.as_ptr(),
-            WS_CHILD | WS_VISIBLE | style,
-            x,
-            y,
-            w,
-            h,
+            WS_CHILD | WS_VISIBLE | spec.style,
+            spec.x,
+            spec.y,
+            spec.w,
+            spec.h,
             parent,
-            id as *mut c_void,
+            spec.id as *mut c_void,
             h_instance,
             null_mut(),
         );
-        if !ctrl.is_null() && !font.is_null() {
-            SendMessageW(ctrl, WM_SETFONT, font as usize, 1);
+        if !ctrl.is_null() && !spec.font.is_null() {
+            SendMessageW(ctrl, WM_SETFONT, spec.font as usize, 1);
         }
     }
 }
@@ -662,30 +662,34 @@ fn build_panel(
         add_control(
             hwnd,
             h_instance,
-            "STATIC",
-            "ForwardClash",
-            SS_LEFT,
-            999,
-            pad,
-            y,
-            cw,
-            scale(dpi, 24),
-            title_font,
+            ControlSpec {
+                class: "STATIC",
+                text: "ForwardClash",
+                style: SS_LEFT,
+                id: 999,
+                x: pad,
+                y,
+                w: cw,
+                h: scale(dpi, 24),
+                font: title_font,
+            },
         );
         y += scale(dpi, 28);
 
         add_control(
             hwnd,
             h_instance,
-            "STATIC",
-            "Ready",
-            SS_LEFT,
-            IDC_STATUS,
-            pad,
-            y,
-            cw,
-            scale(dpi, 36),
-            body_font,
+            ControlSpec {
+                class: "STATIC",
+                text: "Ready",
+                style: SS_LEFT,
+                id: IDC_STATUS,
+                x: pad,
+                y,
+                w: cw,
+                h: scale(dpi, 36),
+                font: body_font,
+            },
         );
         y += scale(dpi, 42);
 
@@ -702,15 +706,17 @@ fn build_panel(
             add_control(
                 hwnd,
                 h_instance,
-                "BUTTON",
-                label,
-                BS_PUSHBUTTON | WS_TABSTOP,
-                id,
-                pad,
-                y,
-                cw,
-                btn_h,
-                body_font,
+                ControlSpec {
+                    class: "BUTTON",
+                    text: label,
+                    style: BS_PUSHBUTTON | WS_TABSTOP,
+                    id,
+                    x: pad,
+                    y,
+                    w: cw,
+                    h: btn_h,
+                    font: body_font,
+                },
             );
             y += btn_h + gap;
         }
@@ -719,15 +725,17 @@ fn build_panel(
         add_control(
             hwnd,
             h_instance,
-            "BUTTON",
-            "Run on Windows startup",
-            BS_AUTOCHECKBOX | WS_TABSTOP,
-            CMD_STARTUP,
-            pad,
-            y,
-            cw,
-            scale(dpi, 24),
-            body_font,
+            ControlSpec {
+                class: "BUTTON",
+                text: "Run on Windows startup",
+                style: BS_AUTOCHECKBOX | WS_TABSTOP,
+                id: CMD_STARTUP,
+                x: pad,
+                y,
+                w: cw,
+                h: scale(dpi, 24),
+                font: body_font,
+            },
         );
         y += scale(dpi, 32);
 
@@ -735,28 +743,32 @@ fn build_panel(
         add_control(
             hwnd,
             h_instance,
-            "BUTTON",
-            "Hide",
-            BS_PUSHBUTTON | WS_TABSTOP,
-            CMD_HIDE,
-            pad,
-            y,
-            half,
-            btn_h,
-            body_font,
+            ControlSpec {
+                class: "BUTTON",
+                text: "Hide",
+                style: BS_PUSHBUTTON | WS_TABSTOP,
+                id: CMD_HIDE,
+                x: pad,
+                y,
+                w: half,
+                h: btn_h,
+                font: body_font,
+            },
         );
         add_control(
             hwnd,
             h_instance,
-            "BUTTON",
-            "Quit",
-            BS_PUSHBUTTON | WS_TABSTOP,
-            CMD_QUIT,
-            pad + half + gap,
-            y,
-            half,
-            btn_h,
-            body_font,
+            ControlSpec {
+                class: "BUTTON",
+                text: "Quit",
+                style: BS_PUSHBUTTON | WS_TABSTOP,
+                id: CMD_QUIT,
+                x: pad + half + gap,
+                y,
+                w: half,
+                h: btn_h,
+                font: body_font,
+            },
         );
         y += btn_h + pad;
 
