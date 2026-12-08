@@ -6,6 +6,7 @@ mod tray;
 
 use std::io::{Cursor, Read, Write};
 use std::net::UdpSocket;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -25,8 +26,28 @@ pub struct App {
     pub token: String,
     pub clipboard: Mutex<Option<arboard::Clipboard>>,
     pub system: Mutex<sysinfo::System>,
-    pub inbox: std::path::PathBuf,
-    pub outbox: std::path::PathBuf,
+    pub inbox: PathBuf,
+    pub outbox: PathBuf,
+    pub data_dir: PathBuf,
+    pub phone_ip: Mutex<Option<String>>,
+}
+
+impl App {
+    pub fn remember_phone_ip(&self, ip: &str) {
+        if ip.is_empty() || ip == "127.0.0.1" || ip == "::1" {
+            return;
+        }
+        let mut guard = lock(&self.phone_ip);
+        if guard.as_deref() == Some(ip) {
+            return;
+        }
+        *guard = Some(ip.to_string());
+        let _ = std::fs::write(self.data_dir.join("phone_ip"), ip);
+    }
+
+    pub fn last_phone_ip(&self) -> Option<String> {
+        lock(&self.phone_ip).clone()
+    }
 }
 
 pub type Reply = Response<Box<dyn Read + Send>>;
@@ -197,16 +218,23 @@ fn handle(app: &App, mut req: Request) {
             MANIFEST.as_bytes().to_vec(),
         ),
         _ if !authorised(app, &req) => fail(401, "not paired - scan the QR code again"),
-        (Method::Get, "/api/clip") => clip::get(app),
-        (Method::Get, "/api/clip/image") => clip::get_image(app),
-        (Method::Post, "/api/clip") => clip::set_text(app, &mut req),
-        (Method::Post, "/api/clip/image") => clip::set_image(app, &mut req),
-        (Method::Get, "/api/files") => files::list(app),
-        (Method::Get, "/api/download") => files::download(app, &url),
-        (Method::Post, "/api/upload") => files::upload(app, &mut req, &url),
-        (Method::Get, "/api/processes") => processes(app),
-        (Method::Post, "/api/mirror") => mirror::start(&mut req),
-        _ => fail(404, "not found"),
+        _ => {
+            if let Some(addr) = req.remote_addr() {
+                app.remember_phone_ip(&addr.ip().to_string());
+            }
+            match (req.method().clone(), path) {
+                (Method::Get, "/api/clip") => clip::get(app),
+                (Method::Get, "/api/clip/image") => clip::get_image(app),
+                (Method::Post, "/api/clip") => clip::set_text(app, &mut req),
+                (Method::Post, "/api/clip/image") => clip::set_image(app, &mut req),
+                (Method::Get, "/api/files") => files::list(app),
+                (Method::Get, "/api/download") => files::download(app, &url),
+                (Method::Post, "/api/upload") => files::upload(app, &mut req, &url),
+                (Method::Get, "/api/processes") => processes(app),
+                (Method::Post, "/api/mirror") => mirror::start(app, &mut req),
+                _ => fail(404, "not found"),
+            }
+        }
     };
     let _ = req.respond(response.with_chunked_threshold(usize::MAX));
 }
@@ -220,7 +248,7 @@ fn saved_token(text: &str) -> Option<String> {
     }
 }
 
-fn load_token() -> std::io::Result<(String, std::path::PathBuf)> {
+fn load_token() -> std::io::Result<(String, PathBuf, PathBuf)> {
     let dir = dirs::config_dir()
         .unwrap_or_else(|| ".".into())
         .join("lanlink");
@@ -231,7 +259,7 @@ fn load_token() -> std::io::Result<(String, std::path::PathBuf)> {
         .ok()
         .and_then(|t| saved_token(&t))
     {
-        return Ok((token, file));
+        return Ok((token, file, dir));
     }
 
     let mut raw = [0u8; 16];
@@ -243,7 +271,7 @@ fn load_token() -> std::io::Result<(String, std::path::PathBuf)> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
     let mut handle = opts.open(&file)?;
     handle.write_all(token.as_bytes())?;
-    Ok((token, file))
+    Ok((token, file, dir))
 }
 
 /// LAN address of this machine. A UDP "connect" sends no packets.
@@ -299,7 +327,11 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| ".".into())
         .join("LanLink");
-    let (token, token_file) = load_token()?;
+    let (token, token_file, data_dir) = load_token()?;
+    let saved_ip = std::fs::read_to_string(data_dir.join("phone_ip"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let mut system = sysinfo::System::new();
     system.refresh_cpu_usage();
     system.refresh_memory();
@@ -313,6 +345,8 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         system: Mutex::new(system),
         inbox: base.join("received"),
         outbox: base.join("send"),
+        data_dir,
+        phone_ip: Mutex::new(saved_ip),
     });
     std::fs::create_dir_all(&app.inbox)?;
     std::fs::create_dir_all(&app.outbox)?;
@@ -344,7 +378,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     #[cfg(windows)]
     {
         let start_hidden = std::env::args().any(|a| a == "--tray");
-        tray::spawn(url, app.inbox.clone(), app.outbox.clone(), start_hidden);
+        tray::spawn(app.clone(), url, start_hidden);
     }
 
     let workers = (0..4).map(|_| {

@@ -218,12 +218,12 @@ button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-vis
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-phone"/></svg>Mirror this phone</h2></div>
       <ol class="steps">
-        <li>On the phone, turn on <b>Developer options → Wireless debugging</b>.</li>
-        <li>Enter the <b>wireless debugging port</b> shown under the IP address.</li>
-        <li>First time only: tap <b>Pair device with pairing code</b>, then enter the pairing port and the 6-digit code.</li>
+        <li>Tap <b>Start mirroring</b> right away if USB is plugged in or wireless mirroring was already set up.</li>
+        <li>Or turn on the <b>Wireless debugging</b> Quick Settings tile and leave the port blank (auto-detected).</li>
+        <li>First time without USB: open <b>Wireless debugging</b>, tap <b>Pair device with pairing code</b>, and enter the ports and 6-digit code.</li>
       </ol>
       <div class="grid2">
-        <label class="field">Wireless port<input id="port" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 37123"></label>
+        <label class="field">Wireless port<input id="port" type="text" inputmode="numeric" autocomplete="off" placeholder="auto (or port)"></label>
         <label class="field">Pairing port<input id="pairPort" type="text" inputmode="numeric" autocomplete="off" placeholder="first time"></label>
       </div>
       <label class="field">Pairing code<input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 digits, first time only"></label>
@@ -629,7 +629,6 @@ $('go').onclick = () => withBusy($('go'), async () => {
       pairPort: $('pairPort').value.trim(),
       code: $('code').value.trim()
     };
-    if (!body.port) return say('Enter the wireless debugging port', 'err');
     await api('/api/mirror', body);
     $('code').value = '';
     say('Mirroring window opened on the PC');

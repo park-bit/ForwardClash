@@ -1,9 +1,9 @@
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+
+use crate::App;
 
 const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
@@ -51,9 +51,8 @@ const CMD_STARTUP: usize = 1006;
 const CMD_QUIT: usize = 1007;
 
 struct TrayState {
+    app: Arc<App>,
     url: String,
-    inbox: PathBuf,
-    outbox: PathBuf,
 }
 
 static STATE: OnceLock<TrayState> = OnceLock::new();
@@ -360,26 +359,10 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
     }
 }
 
-fn launch_mirror() {
-    std::thread::spawn(|| {
-        match Command::new("scrcpy").stdin(Stdio::null()).output() {
-            Ok(out) if !out.status.success() => {
-                let msg = String::from_utf8_lossy(&out.stderr);
-                let trimmed = msg.trim();
-                if trimmed.is_empty() {
-                    show_info(
-                        "LanLink Mirror",
-                        "No Android device detected by adb. Connect via USB debugging, or use the Mirror tab in the LanLink phone page for Wireless debugging.",
-                    );
-                } else {
-                    show_info("LanLink Mirror", trimmed);
-                }
-            }
-            Ok(_) => {}
-            Err(_) => show_info(
-                "LanLink Mirror",
-                "scrcpy was not found on PATH.\n\nInstall scrcpy (which includes adb) and add its folder to PATH, then try again.",
-            ),
+fn launch_mirror(app: Arc<App>) {
+    std::thread::spawn(move || {
+        if let Err(msg) = crate::mirror::launch_auto(app.last_phone_ip().as_deref()) {
+            show_info("LanLink Mirror", &msg);
         }
     });
 }
@@ -447,9 +430,9 @@ fn handle_command(hwnd: *mut c_void, cmd: usize) {
     let Some(state) = STATE.get() else { return };
     match cmd {
         CMD_OPEN_UI => open_shell(&state.url),
-        CMD_OPEN_RECEIVED => open_shell(&state.inbox.to_string_lossy()),
-        CMD_OPEN_SEND => open_shell(&state.outbox.to_string_lossy()),
-        CMD_MIRROR => launch_mirror(),
+        CMD_OPEN_RECEIVED => open_shell(&state.app.inbox.to_string_lossy()),
+        CMD_OPEN_SEND => open_shell(&state.app.outbox.to_string_lossy()),
+        CMD_MIRROR => launch_mirror(state.app.clone()),
         CMD_TOGGLE_CONSOLE => set_console_visible(!console_visible()),
         CMD_STARTUP => {
             if let Err(e) = set_startup_enabled(!is_startup_enabled()) {
@@ -496,8 +479,8 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-pub fn spawn(url: String, inbox: PathBuf, outbox: PathBuf, start_hidden: bool) {
-    if STATE.set(TrayState { url, inbox, outbox }).is_err() {
+pub fn spawn(app: Arc<App>, url: String, start_hidden: bool) {
+    if STATE.set(TrayState { app, url }).is_err() {
         return;
     }
     if start_hidden {
