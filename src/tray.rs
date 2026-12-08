@@ -117,8 +117,6 @@ const CMD_HIDE: usize = 1007;
 const CMD_QUIT: usize = 1008;
 const IDC_DEVICES_TITLE: usize = 1009;
 const CMD_DEV_0: usize = 1010;
-const CMD_DEV_1: usize = 1011;
-const CMD_DEV_2: usize = 1012;
 const MAX_DEVICE_SLOTS: usize = 3;
 
 struct TrayState {

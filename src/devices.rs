@@ -212,7 +212,7 @@ impl DeviceHub {
         }
     }
 
-    pub fn update_adb(&self, adb: Vec<AdbDevice>, mdns: Vec<MdnsEntry>) {
+    pub(crate) fn update_adb(&self, adb: Vec<AdbDevice>, mdns: Vec<MdnsEntry>) {
         {
             let mut g = lock(&self.state);
             g.adb = adb;
