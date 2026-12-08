@@ -1,0 +1,25 @@
+[package]
+name = "lanlink"
+version = "0.2.0"
+edition = "2021"
+description = "Phone and PC over your local Wi-Fi: clipboard, files, processes and screen mirroring"
+repository = "https://github.com/park-bit/ForwardClash"
+readme = "README.md"
+
+[dependencies]
+tiny_http = "0.12"
+arboard = "3"
+sysinfo = "0.32"
+serde_json = "1"
+png = "0.17"
+getrandom = "0.2"
+qrcode = { version = "0.14", default-features = false }
+percent-encoding = "2"
+dirs = "5"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

@@ -1,0 +1,366 @@
+mod clip;
+mod files;
+mod mirror;
+
+use std::io::{Cursor, Read, Write};
+use std::net::UdpSocket;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+const PAGE: &str = include_str!("page.html");
+const ICON: &str = include_str!("icon.svg");
+const MANIFEST: &str = include_str!("manifest.webmanifest");
+const DEFAULT_PORT: u16 = 8765;
+const MAX_JSON: u64 = 2 * 1024 * 1024;
+const CSP: &str = "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; \
+script-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; \
+form-action 'none'; frame-ancestors 'none'";
+
+pub struct App {
+    pub token: String,
+    pub clipboard: Mutex<Option<arboard::Clipboard>>,
+    pub system: Mutex<sysinfo::System>,
+    pub inbox: std::path::PathBuf,
+    pub outbox: std::path::PathBuf,
+}
+
+pub type Reply = Response<Box<dyn Read + Send>>;
+
+/// Locks a mutex even if another request thread panicked while holding it.
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn headers(content_type: &str) -> Vec<Header> {
+    vec![
+        header("Content-Type", content_type),
+        header("Cache-Control", "no-store"),
+        header("X-Content-Type-Options", "nosniff"),
+        header("X-Frame-Options", "DENY"),
+        header("Referrer-Policy", "no-referrer"),
+        header("Content-Security-Policy", CSP),
+        header(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=()",
+        ),
+        header("Cross-Origin-Resource-Policy", "same-origin"),
+    ]
+}
+
+pub fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Reply {
+    let len = body.len();
+    Response::new(
+        status.into(),
+        headers(content_type),
+        Box::new(Cursor::new(body)) as Box<dyn Read + Send>,
+        Some(len),
+        None,
+    )
+}
+
+pub fn header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
+}
+
+pub fn ok_json(v: Value) -> Reply {
+    reply(200, "application/json", v.to_string().into_bytes())
+}
+
+pub fn fail(status: u16, msg: &str) -> Reply {
+    reply(
+        status,
+        "application/json",
+        json!({ "error": msg }).to_string().into_bytes(),
+    )
+}
+
+pub fn query(url: &str, key: &str) -> Option<String> {
+    let q = url.split_once('?')?.1;
+    q.split('&')
+        .filter_map(|p| p.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| {
+            percent_encoding::percent_decode_str(v)
+                .decode_utf8_lossy()
+                .into_owned()
+        })
+}
+
+pub fn read_json(req: &mut Request) -> Option<Value> {
+    let mut buf = Vec::new();
+    req.as_reader().take(MAX_JSON).read_to_end(&mut buf).ok()?;
+    serde_json::from_slice(&buf).ok()
+}
+
+fn cookie_value(cookie: &str, name: &str) -> Option<String> {
+    cookie
+        .split(';')
+        .filter_map(|part| part.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_string())
+}
+
+fn token_matches(given: &str, token: &str) -> bool {
+    !token.is_empty()
+        && given.len() == token.len()
+        && given
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |a, (x, y)| a | (x ^ y))
+            == 0
+}
+
+fn authorised(app: &App, req: &Request) -> bool {
+    let from_header = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("X-Token"))
+        .map(|h| h.value.as_str().to_string());
+    let from_cookie = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Cookie"))
+        .and_then(|h| cookie_value(h.value.as_str(), "ll"));
+    from_header
+        .or_else(|| query(req.url(), "t"))
+        .or(from_cookie)
+        .is_some_and(|given| token_matches(&given, &app.token))
+}
+
+fn processes(app: &App) -> Reply {
+    let mut sys = lock(&app.system);
+    sys.refresh_cpu_usage();
+    sys.refresh_memory();
+    sys.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::new().with_cpu().with_memory(),
+    );
+    let cores = sys.cpus().len().max(1) as f32;
+    let mut list: Vec<_> = sys
+        .processes()
+        .values()
+        .filter(|p| p.thread_kind().is_none())
+        .map(|p| {
+            (
+                p.memory(),
+                p.cpu_usage() / cores,
+                p.pid().as_u32(),
+                p.name().to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.truncate(60);
+
+    let used = sys.used_memory();
+    let total = sys.total_memory();
+    let cpu = sys.global_cpu_usage();
+    let os = [sysinfo::System::name(), sysinfo::System::os_version()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    ok_json(json!({
+        "used": used,
+        "total": total,
+        "cpu": cpu,
+        "cores": cores as u32,
+        "host": sysinfo::System::host_name().unwrap_or_default(),
+        "os": os,
+        "uptime": sysinfo::System::uptime(),
+        "list": list
+            .iter()
+            .map(|(m, c, id, n)| json!({ "pid": id, "name": n, "mem": m, "cpu": c }))
+            .collect::<Vec<_>>()
+    }))
+}
+
+fn handle(app: &App, mut req: Request) {
+    let url = req.url().to_string();
+    let path = url.split('?').next().unwrap_or("/");
+
+    let response = match (req.method().clone(), path) {
+        (Method::Get, "/") => reply(200, "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
+        (Method::Get, "/icon.svg") | (Method::Get, "/favicon.svg") => {
+            reply(200, "image/svg+xml", ICON.as_bytes().to_vec())
+        }
+        (Method::Get, "/manifest.webmanifest") => reply(
+            200,
+            "application/manifest+json",
+            MANIFEST.as_bytes().to_vec(),
+        ),
+        _ if !authorised(app, &req) => fail(401, "not paired - scan the QR code again"),
+        (Method::Get, "/api/clip") => clip::get(app),
+        (Method::Get, "/api/clip/image") => clip::get_image(app),
+        (Method::Post, "/api/clip") => clip::set_text(app, &mut req),
+        (Method::Post, "/api/clip/image") => clip::set_image(app, &mut req),
+        (Method::Get, "/api/files") => files::list(app),
+        (Method::Get, "/api/download") => files::download(app, &url),
+        (Method::Post, "/api/upload") => files::upload(app, &mut req, &url),
+        (Method::Get, "/api/processes") => processes(app),
+        (Method::Post, "/api/mirror") => mirror::start(&mut req),
+        _ => fail(404, "not found"),
+    };
+    let _ = req.respond(response.with_chunked_threshold(usize::MAX));
+}
+
+fn saved_token(text: &str) -> Option<String> {
+    let token = text.trim();
+    if token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(token.to_string())
+    } else {
+        None
+    }
+}
+
+fn load_token() -> std::io::Result<(String, std::path::PathBuf)> {
+    let dir = dirs::config_dir()
+        .unwrap_or_else(|| ".".into())
+        .join("lanlink");
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("token");
+
+    if let Some(token) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| saved_token(&t))
+    {
+        return Ok((token, file));
+    }
+
+    let mut raw = [0u8; 16];
+    getrandom::getrandom(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut handle = opts.open(&file)?;
+    handle.write_all(token.as_bytes())?;
+    Ok((token, file))
+}
+
+/// LAN address of this machine. A UDP "connect" sends no packets.
+fn lan_ip() -> Option<String> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.168.255.254:9")
+        .or_else(|_| s.connect("10.255.255.254:9"))
+        .or_else(|_| s.connect("1.1.1.1:9"))
+        .ok()?;
+    Some(s.local_addr().ok()?.ip().to_string())
+}
+
+fn print_qr(url: &str) {
+    if let Ok(code) = qrcode::QrCode::new(url) {
+        let img = code
+            .render::<qrcode::render::unicode::Dense1x2>()
+            .dark_color(qrcode::render::unicode::Dense1x2::Light)
+            .light_color(qrcode::render::unicode::Dense1x2::Dark)
+            .build();
+        println!("{img}");
+    }
+}
+
+fn port() -> u16 {
+    std::env::var("LANLINK_PORT")
+        .ok()
+        .and_then(|p| p.trim().parse().ok())
+        .filter(|p| *p > 0)
+        .unwrap_or(DEFAULT_PORT)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let port = port();
+    let base = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| ".".into())
+        .join("LanLink");
+    let (token, token_file) = load_token()?;
+    let app = Arc::new(App {
+        token,
+        clipboard: Mutex::new(arboard::Clipboard::new().ok()),
+        system: Mutex::new(sysinfo::System::new()),
+        inbox: base.join("received"),
+        outbox: base.join("send"),
+    });
+    std::fs::create_dir_all(&app.inbox)?;
+    std::fs::create_dir_all(&app.outbox)?;
+
+    let server = Arc::new(Server::http(("0.0.0.0", port)).map_err(|e| {
+        std::io::Error::other(format!(
+            "cannot open port {port}: {e}. Is LanLink already running?"
+        ))
+    })?);
+    let ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
+    let pairing_token = &app.token;
+    let url = format!("http://{ip}:{port}/#{pairing_token}");
+
+    println!(
+        "\nLanLink {} - phone <-> PC over Wi-Fi\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    print_qr(&url);
+    println!("Scan the QR with your phone, or open:\n  {url}\n");
+    println!("If Windows Firewall asks, allow it for Private networks only.");
+    println!("Files from phone : {}", app.inbox.display());
+    println!("Files for phone  : {}", app.outbox.display());
+    println!(
+        "Pairing token    : {} (delete this file to un-pair every phone)",
+        token_file.display()
+    );
+    println!();
+
+    let workers = (0..4).map(|_| {
+        let (app, server) = (app.clone(), server.clone());
+        std::thread::spawn(move || loop {
+            match server.recv() {
+                Ok(req) => handle(&app, req),
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            }
+        })
+    });
+    for worker in workers {
+        let _ = worker.join();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cookie_value, query, token_matches};
+
+    #[test]
+    fn query_values_are_decoded() {
+        assert_eq!(
+            query("/api/download?name=a%20b.png&t=abc", "name").as_deref(),
+            Some("a b.png")
+        );
+        assert_eq!(
+            query("/api/download?name=a+b", "name").as_deref(),
+            Some("a+b")
+        );
+        assert_eq!(query("/plain", "name"), None);
+        assert_eq!(query("/api?x=1", "missing"), None);
+    }
+
+    #[test]
+    fn cookies_are_read_by_exact_name() {
+        assert_eq!(
+            cookie_value("a=1; ll=deadbeef; b=2", "ll").as_deref(),
+            Some("deadbeef")
+        );
+        assert_eq!(cookie_value("llx=1", "ll"), None);
+    }
+
+    #[test]
+    fn tokens_must_match_exactly() {
+        assert!(token_matches("abcd", "abcd"));
+        assert!(!token_matches("abcd", "abce"));
+        assert!(!token_matches("abc", "abcd"));
+        assert!(!token_matches("", ""));
+    }
+}

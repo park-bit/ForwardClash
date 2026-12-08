@@ -1,0 +1,19 @@
+{
+  "name": "LanLink",
+  "short_name": "LanLink",
+  "description": "Phone and PC over your local Wi-Fi: clipboard, files, processes and screen mirroring.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0a0b0f",
+  "theme_color": "#0a0b0f",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
