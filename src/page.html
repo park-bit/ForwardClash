@@ -93,7 +93,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:var(--shadow)}
 .stat .label{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:750}
-.stat strong{display:block;font-size:22px;letter-spacing:-.03em;margin:4px 0 10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat strong{display:block;font-size:clamp(17px,4.8vw,22px);letter-spacing:-.03em;margin:4px 0 10px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .meter{height:7px;border-radius:999px;background:var(--bg2);overflow:hidden}
 .meter i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .4s ease}
 .steps{margin:0 0 15px;padding:0;list-style:none;counter-reset:step;display:grid;gap:11px}
@@ -132,7 +132,9 @@ section.on{display:block;animation:in .18s ease}
 .auth-card h2{display:block;font-size:20px;text-transform:none;letter-spacing:-.02em;color:var(--fg);margin:0 0 8px;font-weight:700}
 .auth-card p{color:var(--mut);font-size:14px;margin:0 0 16px;line-height:1.5}
 .host{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);background:var(--bg2);padding:9px 10px;border-radius:9px;margin-bottom:16px;word-break:break-all}
-@media (max-width:360px){.stats{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
+button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (max-width:440px){.stats{grid-template-columns:1fr}}
+@media (max-width:360px){.grid2{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.001ms!important;transition-duration:.001ms!important}}
 </style>
 </head>
@@ -168,7 +170,7 @@ section.on{display:block;animation:in .18s ease}
     </div>
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-image"/></svg>Send a picture</h2></div>
-      <label class="drop" id="picDrop" for="pic"><svg aria-hidden="true"><use href="#i-image"/></svg><strong>Choose a picture</strong><small>It becomes the PC clipboard</small></label>
+      <label class="drop" id="picDrop" for="pic" role="button" tabindex="0"><svg aria-hidden="true"><use href="#i-image"/></svg><strong>Choose a picture</strong><small>It becomes the PC clipboard</small></label>
       <input id="pic" type="file" accept="image/*">
     </div>
     <div class="card">
@@ -184,7 +186,7 @@ section.on{display:block;animation:in .18s ease}
   <section id="files" role="tabpanel" aria-labelledby="tab-files">
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-folder"/></svg>Send to PC</h2></div>
-      <label class="drop" id="upDrop" for="up"><svg aria-hidden="true"><use href="#i-send"/></svg><strong>Choose photos, videos or files</strong><small>Tap to pick, or select several</small></label>
+      <label class="drop" id="upDrop" for="up" role="button" tabindex="0"><svg aria-hidden="true"><use href="#i-send"/></svg><strong>Choose photos, videos or files</strong><small>Tap to pick, or select several</small></label>
       <input id="up" type="file" multiple>
       <div id="upBox" class="upload" hidden>
         <div class="progress-head"><span id="upName">Uploading…</span><span id="upPct">0%</span></div>
@@ -587,6 +589,14 @@ function wireDrop(zone, handler) {
 }
 wireDrop($('picDrop'), files => sendPicture(files[0]));
 wireDrop($('upDrop'), files => uploadFiles(files));
+for (const zone of [$('picDrop'), $('upDrop')]) {
+  zone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      zone.click();
+    }
+  });
+}
 $('refreshFiles').onclick = () => withBusy($('refreshFiles'), async () => {
   try {
     await refresh();

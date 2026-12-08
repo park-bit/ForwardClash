@@ -1,6 +1,7 @@
 //! Screen mirroring: the PC runs adb + scrcpy against the phone that asked.
 
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tiny_http::Request;
@@ -65,6 +66,13 @@ pub fn start(req: &mut Request) -> Reply {
         .spawn()
     {
         Ok(mut child) => {
+            std::thread::sleep(Duration::from_millis(250));
+            if let Ok(Some(status)) = child.try_wait() {
+                return fail(
+                    500,
+                    &format!("scrcpy exited immediately ({status}) - check the PC console"),
+                );
+            }
             let _ = std::thread::spawn(move || child.wait());
             ok_json(json!({ "ok": true, "serial": serial }))
         }

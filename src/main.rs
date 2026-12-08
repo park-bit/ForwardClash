@@ -280,12 +280,10 @@ fn utf8_console() {
     #[link(name = "kernel32")]
     extern "system" {
         fn SetConsoleOutputCP(code_page: u32) -> i32;
-        fn SetConsoleCP(code_page: u32) -> i32;
     }
-    // SAFETY: these kernel32 calls only change this process's console codepage.
+    // SAFETY: this kernel32 call only changes this process's console output codepage.
     unsafe {
         SetConsoleOutputCP(65001);
-        SetConsoleCP(65001);
     }
 }
 
