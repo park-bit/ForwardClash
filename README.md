@@ -52,6 +52,7 @@ What it syncs while closed:
 | PC → phone | Clipboard pictures | `Pictures/LanLink` |
 | PC → phone | Files in the PC send folder | `Download/LanLink` |
 | phone → PC | Everything you copy on the phone (text, pictures) | PC clipboard |
+| phone → PC | Files, photos, videos shared via Android **Send to PC** | `Downloads\LanLink\received` |
 | phone → PC | New camera photos/videos | `Downloads\LanLink\received` |
 
 Notes:

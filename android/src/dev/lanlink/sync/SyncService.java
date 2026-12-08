@@ -15,6 +15,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
@@ -22,11 +23,16 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.util.Log;
+import android.webkit.MimeTypeMap;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
@@ -35,6 +41,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Always-on bridge: polls the PC for clipboard and file changes, saves new
@@ -48,12 +56,16 @@ public class SyncService extends Service {
     static final String ACTION_SEND = "dev.lanlink.sync.SEND";
     static final String ACTION_STOP = "dev.lanlink.sync.STOP";
     static final String ACTION_START = "dev.lanlink.sync.START";
+    static final String ACTION_SHARE_URIS = "dev.lanlink.sync.SHARE_URIS";
+    static final String ACTION_SHARE_TEXT = "dev.lanlink.sync.SHARE_TEXT";
+    static final String EXTRA_URIS = "uris";
     static final int PAUSED_ID = 1002;
 
     static volatile String status = "Starting";
     static volatile boolean running = false;
     private static volatile SyncService instance;
 
+    private final ExecutorService uploads = Executors.newSingleThreadExecutor();
     private Config cfg;
     private ClipboardManager clipboard;
     private Thread worker;
@@ -95,7 +107,17 @@ public class SyncService extends Service {
 
         if (ACTION_SEND.equals(action)) {
             new Thread(this::sendCurrentClipboard, "lanlink-send").start();
-            return START_STICKY;
+        } else if (ACTION_SHARE_URIS.equals(action)) {
+            @SuppressWarnings("deprecation")
+            ArrayList<Uri> uris = intent.getParcelableArrayListExtra(EXTRA_URIS);
+            if (uris != null && !uris.isEmpty()) {
+                uploads.execute(() -> uploadShared(uris));
+            }
+        } else if (ACTION_SHARE_TEXT.equals(action)) {
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (text != null && !text.isEmpty()) {
+                uploads.execute(() -> pushSharedText(text));
+            }
         }
 
         if (!running) {
@@ -117,6 +139,7 @@ public class SyncService extends Service {
         if (worker != null) {
             worker.interrupt();
         }
+        uploads.shutdownNow();
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
@@ -430,31 +453,121 @@ public class SyncService extends Service {
         }
     }
 
-    private boolean uploadOne(Uri uri) throws Exception {
+    private void pushSharedText(String text) {
+        try {
+            Api.postText(cfg, text);
+            ClipState.lastPushed = text;
+            ClipState.lastApplied = "";
+            publish("Sent to PC clipboard: " + preview(text), true);
+        } catch (Exception e) {
+            Log.w(TAG, "shared text failed: " + e.getMessage());
+            publish("Could not send text to PC", true);
+        }
+    }
+
+    private void uploadShared(List<Uri> uris) {
+        int sent = 0;
+        String lastName = "";
+        for (Uri uri : uris) {
+            try {
+                String name = resolveName(uri, getContentResolver().getType(uri));
+                lastName = name;
+                publish("Sending " + name + "…", true);
+                if (uploadOne(uri)) {
+                    transferred++;
+                    sent++;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "shared upload failed: " + e.getMessage());
+            }
+        }
+        if (sent == uris.size() && sent > 0) {
+            publish(sent == 1 ? "Sent " + lastName + " to PC" : "Sent " + sent + " files to PC", true);
+        } else if (sent > 0) {
+            publish("Sent " + sent + " of " + uris.size() + " files to PC", true);
+        } else {
+            publish("Could not send file to PC", true);
+        }
+    }
+
+    private String resolveName(Uri uri, String type) {
         String name = null;
-        String type = null;
-        long size = -1;
-        ContentResolver resolver = getContentResolver();
-        try (Cursor cursor = resolver.query(uri, new String[]{
-                MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.SIZE,
-                MediaStore.MediaColumns.MIME_TYPE}, null, null, null)) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{
+                OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 name = cursor.getString(0);
-                size = cursor.getLong(1);
-                type = cursor.getString(2);
+            }
+        } catch (Exception ignored) {
+        }
+        if (name == null || name.trim().isEmpty()) {
+            String segment = uri.getLastPathSegment();
+            if (segment != null && !segment.trim().isEmpty()) {
+                int slash = segment.lastIndexOf('/');
+                name = slash >= 0 ? segment.substring(slash + 1) : segment;
             }
         }
-        if (name == null || size <= 0) {
-            return false;
+        if (name == null || name.trim().isEmpty()) {
+            name = "shared-file";
         }
-        try (InputStream in = resolver.openInputStream(uri)) {
-            if (in == null) {
+        if (!name.contains(".") && type != null) {
+            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+            if (ext != null && !ext.isEmpty()) {
+                name = name + "." + ext;
+            }
+        }
+        return name;
+    }
+
+    private boolean uploadOne(Uri uri) throws Exception {
+        ContentResolver resolver = getContentResolver();
+        String type = resolver.getType(uri);
+        String name = resolveName(uri, type);
+        long size = -1;
+        try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                size = cursor.getLong(0);
+            }
+        } catch (Exception ignored) {
+        }
+        if (size <= 0) {
+            try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(uri, "r")) {
+                if (afd != null && afd.getLength() > 0) {
+                    size = afd.getLength();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        String mime = type == null ? "application/octet-stream" : type;
+        if (size > 0) {
+            try (InputStream in = resolver.openInputStream(uri)) {
+                if (in == null) {
+                    return false;
+                }
+                Api.postFile(cfg, name, in, size, mime);
+            }
+            return true;
+        }
+        File temp = File.createTempFile("share-", ".tmp", getCacheDir());
+        try {
+            try (InputStream in = resolver.openInputStream(uri);
+                 OutputStream out = new FileOutputStream(temp)) {
+                if (in == null) {
+                    return false;
+                }
+                Api.copy(in, out);
+            }
+            long tempLen = temp.length();
+            if (tempLen <= 0) {
                 return false;
             }
-            Api.postFile(cfg, name, in, size, type == null ? "application/octet-stream" : type);
+            try (InputStream in = new FileInputStream(temp)) {
+                Api.postFile(cfg, name, in, tempLen, mime);
+            }
+            return true;
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
         }
-        return true;
     }
 
     private boolean hasMediaPermission() {

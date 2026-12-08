@@ -59,6 +59,7 @@ final class Api {
     static void postFile(Config cfg, String name, InputStream in, long length, String type) throws IOException {
         HttpURLConnection conn = open(cfg, "/api/upload?name=" + Uri.encode(name), "POST");
         try {
+            conn.setReadTimeout(60000);
             conn.setDoOutput(true);
             conn.setFixedLengthStreamingMode(length);
             conn.setRequestProperty("Content-Type", type);
