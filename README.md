@@ -33,7 +33,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
   2. It automatically searches your Wi-Fi for the PC and sends a connection request with your phone's name. Click your phone's name in the Windows tray panel (or Devices tab) to connect automatically.
   3. Tap **Enable clipboard bridge** and turn on **ForwardClash** under Accessibility so clipboard sync works in the background.
   4. Tap **Allow background (battery)** so Android does not pause background sync.
-  5. Optional: tap **Add Screen mirror to notification tray** to pin the Quick Settings tile into your notification shade.
+  5. Optional: tap **Add Screen mirror to notification tray** and **Add Send files to notification tray** to pin both Quick Settings tiles into your notification shade.
 
 ### Hiding the Android sync notification
 

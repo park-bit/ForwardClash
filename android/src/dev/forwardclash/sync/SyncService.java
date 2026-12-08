@@ -610,15 +610,16 @@ public class SyncService extends Service {
         PendingIntent mirror = PendingIntent.getService(this, 3,
                 new Intent(this, SyncService.class).setAction(ACTION_MIRROR),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent send = PendingIntent.getService(this, 1,
-                new Intent(this, SyncService.class).setAction(ACTION_SEND),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent sendFiles = PendingIntent.getActivity(this, 6,
+                new Intent(this, PickFilesActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 4,
                 new Intent(this, SyncService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         Icon sendIcon = Icon.createWithResource(this, R.drawable.ic_notify);
         Icon mirrorIcon = Icon.createWithResource(this, R.drawable.ic_mirror);
+        Icon filesIcon = Icon.createWithResource(this, R.drawable.ic_send_tile);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("ForwardClash")
@@ -628,7 +629,7 @@ public class SyncService extends Service {
                 .setShowWhen(false)
                 .setContentIntent(setup)
                 .addAction(new Notification.Action.Builder(mirrorIcon, "Mirror screen", mirror).build())
-                .addAction(new Notification.Action.Builder(sendIcon, "Send clipboard", send).build())
+                .addAction(new Notification.Action.Builder(filesIcon, "Send files", sendFiles).build())
                 .addAction(new Notification.Action.Builder(sendIcon, "Stop", stop).build())
                 .build();
     }

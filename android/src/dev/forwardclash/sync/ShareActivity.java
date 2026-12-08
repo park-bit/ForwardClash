@@ -2,6 +2,7 @@ package dev.forwardclash.sync;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -38,20 +39,7 @@ public class ShareActivity extends Activity {
         String action = incoming.getAction();
         ArrayList<Uri> uris = collectUris(incoming, action);
         if (!uris.isEmpty()) {
-            Intent service = new Intent(this, SyncService.class)
-                    .setAction(SyncService.ACTION_SHARE_URIS)
-                    .putParcelableArrayListExtra(SyncService.EXTRA_URIS, uris)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            ClipData clip = ClipData.newRawUri("ForwardClash share", uris.get(0));
-            for (int i = 1; i < uris.size(); i++) {
-                clip.addItem(new ClipData.Item(uris.get(i)));
-            }
-            service.setClipData(clip);
-            startSync(service);
-            Toast.makeText(
-                    this,
-                    uris.size() == 1 ? "Sending file to PC" : "Sending " + uris.size() + " files to PC",
-                    Toast.LENGTH_SHORT).show();
+            forwardUris(this, uris);
             finishQuietly();
             return;
         }
@@ -61,12 +49,32 @@ public class ShareActivity extends Activity {
             Intent service = new Intent(this, SyncService.class)
                     .setAction(SyncService.ACTION_SHARE_TEXT)
                     .putExtra(Intent.EXTRA_TEXT, text);
-            startSync(service);
+            startSync(this, service);
             Toast.makeText(this, "Sending text to PC clipboard", Toast.LENGTH_SHORT).show();
         } else {
             Toast.makeText(this, "Nothing to send", Toast.LENGTH_SHORT).show();
         }
         finishQuietly();
+    }
+
+    static void forwardUris(Context context, ArrayList<Uri> uris) {
+        if (uris == null || uris.isEmpty()) {
+            return;
+        }
+        Intent service = new Intent(context, SyncService.class)
+                .setAction(SyncService.ACTION_SHARE_URIS)
+                .putParcelableArrayListExtra(SyncService.EXTRA_URIS, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ClipData clip = ClipData.newRawUri("ForwardClash share", uris.get(0));
+        for (int i = 1; i < uris.size(); i++) {
+            clip.addItem(new ClipData.Item(uris.get(i)));
+        }
+        service.setClipData(clip);
+        startSync(context, service);
+        Toast.makeText(
+                context,
+                uris.size() == 1 ? "Sending file to PC" : "Sending " + uris.size() + " files to PC",
+                Toast.LENGTH_SHORT).show();
     }
 
     @SuppressWarnings("deprecation")
@@ -99,11 +107,11 @@ public class ShareActivity extends Activity {
         return out;
     }
 
-    private void startSync(Intent service) {
+    private static void startSync(Context context, Intent service) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(service);
+            context.startForegroundService(service);
         } else {
-            startService(service);
+            context.startService(service);
         }
     }
 

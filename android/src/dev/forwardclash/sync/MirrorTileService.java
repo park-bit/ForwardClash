@@ -30,7 +30,7 @@ public class MirrorTileService extends TileService {
         Config cfg = new Config(this);
         if (!cfg.configured()) {
             Intent intent = new Intent(this, SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            openActivity(intent);
+            open(this, intent, 10);
             return;
         }
         Tile tile = getQsTile();
@@ -67,13 +67,13 @@ public class MirrorTileService extends TileService {
     }
 
     @SuppressWarnings("deprecation")
-    private void openActivity(Intent intent) {
+    static void open(TileService svc, Intent intent, int requestCode) {
         if (Build.VERSION.SDK_INT >= 34) {
             PendingIntent pending = PendingIntent.getActivity(
-                    this, 10, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            startActivityAndCollapse(pending);
+                    svc, requestCode, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            svc.startActivityAndCollapse(pending);
         } else {
-            startActivityAndCollapse(intent);
+            svc.startActivityAndCollapse(intent);
         }
     }
 }

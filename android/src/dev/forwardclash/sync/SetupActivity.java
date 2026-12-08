@@ -200,7 +200,12 @@ public class SetupActivity extends Activity {
         battery.setOnClickListener(v -> requestBatteryExemption());
 
         Button mirrorTile = button(statusCard, "Add Screen mirror to notification tray", false, dp(8));
-        mirrorTile.setOnClickListener(v -> requestMirrorTile());
+        mirrorTile.setOnClickListener(v -> requestTile(
+                new ComponentName(this, MirrorTileService.class), "Screen mirror", R.drawable.ic_mirror));
+
+        Button sendTile = button(statusCard, "Add Send files to notification tray", false, dp(8));
+        sendTile.setOnClickListener(v -> requestTile(
+                new ComponentName(this, SendFilesTileService.class), "Send files", R.drawable.ic_send_tile));
 
         Button notifSettings = button(statusCard, "Notification settings (hide sync notification)", false, dp(8));
         notifSettings.setOnClickListener(v -> openNotificationSettings());
@@ -624,25 +629,25 @@ public class SetupActivity extends Activity {
         }
     }
 
-    private void requestMirrorTile() {
+    private void requestTile(ComponentName component, String label, int iconRes) {
         if (Build.VERSION.SDK_INT >= 33) {
             StatusBarManager sbm = getSystemService(StatusBarManager.class);
             if (sbm != null) {
                 sbm.requestAddTileService(
-                        new ComponentName(this, MirrorTileService.class),
-                        "Screen mirror",
-                        Icon.createWithResource(this, R.drawable.ic_mirror),
+                        component,
+                        label,
+                        Icon.createWithResource(this, iconRes),
                         getMainExecutor(),
                         result -> Toast.makeText(
                                 this,
                                 result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
-                                        ? "Added Screen mirror to Quick Settings"
-                                        : "You can also add Screen mirror from Quick Settings edit",
+                                        ? "Added " + label + " to Quick Settings"
+                                        : "You can also add " + label + " from Quick Settings edit",
                                 Toast.LENGTH_SHORT).show());
                 return;
             }
         }
-        Toast.makeText(this, "Swipe down Quick Settings, tap Edit, and drag Screen mirror up", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Swipe down Quick Settings, tap Edit, and drag " + label + " up", Toast.LENGTH_LONG).show();
     }
 
     private void openNotificationSettings() {
