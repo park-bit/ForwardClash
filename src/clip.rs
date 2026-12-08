@@ -22,10 +22,8 @@ fn with_clipboard<T>(
             if guard.is_none() {
                 *guard = arboard::Clipboard::new().ok();
             }
-            match guard.as_mut() {
-                Some(cb) => op(cb),
-                None => return None,
-            }
+            let cb = guard.as_mut()?;
+            op(cb)
         };
         match res {
             Ok(val) => return Some(val),
