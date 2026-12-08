@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="description" content="Move text, pictures and files between a phone and a PC on the same Wi-Fi, and mirror an Android screen. No cloud, no account.">
 <meta name="theme-color" content="#f3f4f8" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#0a0b0f" media="(prefers-color-scheme:dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -76,6 +77,7 @@ button.ghost:active,.btn.ghost:active{background:var(--bg2)}
 .drop strong{font-size:15px;font-weight:650}
 .drop small{color:var(--mut);font-size:12px}
 .drop:active{border-color:var(--acc)}
+.drop.over{border-color:var(--acc);background:rgba(37,99,235,.1)}
 input[type=file]{display:none}
 img{max-width:100%;border-radius:12px;display:block;margin-bottom:10px;margin-inline:auto}
 .list{display:flex;flex-direction:column}
@@ -166,7 +168,7 @@ section.on{display:block;animation:in .18s ease}
     </div>
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-image"/></svg>Send a picture</h2></div>
-      <label class="drop" for="pic"><svg aria-hidden="true"><use href="#i-image"/></svg><strong>Choose a picture</strong><small>It becomes the PC clipboard</small></label>
+      <label class="drop" id="picDrop" for="pic"><svg aria-hidden="true"><use href="#i-image"/></svg><strong>Choose a picture</strong><small>It becomes the PC clipboard</small></label>
       <input id="pic" type="file" accept="image/*">
     </div>
     <div class="card">
@@ -182,7 +184,7 @@ section.on{display:block;animation:in .18s ease}
   <section id="files" role="tabpanel" aria-labelledby="tab-files">
     <div class="card">
       <div class="card-head"><h2><svg aria-hidden="true"><use href="#i-folder"/></svg>Send to PC</h2></div>
-      <label class="drop" for="up"><svg aria-hidden="true"><use href="#i-send"/></svg><strong>Choose photos, videos or files</strong><small>Tap to pick, or select several</small></label>
+      <label class="drop" id="upDrop" for="up"><svg aria-hidden="true"><use href="#i-send"/></svg><strong>Choose photos, videos or files</strong><small>Tap to pick, or select several</small></label>
       <input id="up" type="file" multiple>
       <div id="upBox" class="upload" hidden>
         <div class="progress-head"><span id="upName">Uploading…</span><span id="upPct">0%</span></div>
@@ -493,9 +495,7 @@ $('copy').onclick = async () => {
   } catch {}
   say('Long-press the text and choose Copy', 'err');
 };
-$('pic').onchange = async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
+async function sendPicture(file) {
   if (!file) return;
   try {
     let bitmap;
@@ -512,10 +512,14 @@ $('pic').onchange = async e => {
     await api('/api/clip/image', png);
     say('Picture is on the PC clipboard');
   } catch (err) { handle(err); }
-};
-$('up').onchange = async e => {
-  const files = [...e.target.files];
+}
+$('pic').onchange = e => {
+  const file = e.target.files[0];
   e.target.value = '';
+  sendPicture(file);
+};
+
+async function uploadFiles(files) {
   if (!files.length) return;
   const box = $('upBox'), bar = $('bar');
   box.hidden = false;
@@ -559,7 +563,30 @@ $('up').onchange = async e => {
   }
   box.hidden = true;
   if (!failed && !locked) tick();
+}
+$('up').onchange = e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  uploadFiles(files);
 };
+
+function wireDrop(zone, handler) {
+  const stop = e => { e.preventDefault(); e.stopPropagation(); };
+  for (const name of ['dragenter', 'dragover']) {
+    zone.addEventListener(name, e => { stop(e); zone.classList.add('over'); });
+  }
+  for (const name of ['dragleave', 'dragend']) {
+    zone.addEventListener(name, e => { stop(e); zone.classList.remove('over'); });
+  }
+  zone.addEventListener('drop', e => {
+    stop(e);
+    zone.classList.remove('over');
+    const files = [...(e.dataTransfer ? e.dataTransfer.files : [])];
+    if (files.length) handler(files);
+  });
+}
+wireDrop($('picDrop'), files => sendPicture(files[0]));
+wireDrop($('upDrop'), files => uploadFiles(files));
 $('refreshFiles').onclick = () => withBusy($('refreshFiles'), async () => {
   try {
     await refresh();

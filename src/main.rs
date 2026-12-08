@@ -273,17 +273,40 @@ fn port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
+/// Windows consoles default to a legacy code page, which would turn the QR
+/// blocks into mojibake. Ask for UTF-8 before printing anything.
+#[cfg(windows)]
+fn utf8_console() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleOutputCP(code_page: u32) -> i32;
+        fn SetConsoleCP(code_page: u32) -> i32;
+    }
+    // SAFETY: these kernel32 calls only change this process's console codepage.
+    unsafe {
+        SetConsoleOutputCP(65001);
+        SetConsoleCP(65001);
+    }
+}
+
+#[cfg(not(windows))]
+fn utf8_console() {}
+
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    utf8_console();
     let port = port();
     let base = dirs::download_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| ".".into())
         .join("LanLink");
     let (token, token_file) = load_token()?;
+    let mut system = sysinfo::System::new();
+    system.refresh_cpu_usage();
+    system.refresh_memory();
     let app = Arc::new(App {
         token,
         clipboard: Mutex::new(arboard::Clipboard::new().ok()),
-        system: Mutex::new(sysinfo::System::new()),
+        system: Mutex::new(system),
         inbox: base.join("received"),
         outbox: base.join("send"),
     });
@@ -331,7 +354,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cookie_value, query, token_matches};
+    use super::{cookie_value, query, saved_token, token_matches};
 
     #[test]
     fn query_values_are_decoded() {
@@ -362,5 +385,16 @@ mod tests {
         assert!(!token_matches("abcd", "abce"));
         assert!(!token_matches("abc", "abcd"));
         assert!(!token_matches("", ""));
+    }
+
+    #[test]
+    fn saved_tokens_are_checked() {
+        assert_eq!(
+            saved_token("  abcdef0123456789abcdef0123456789\n").as_deref(),
+            Some("abcdef0123456789abcdef0123456789")
+        );
+        assert_eq!(saved_token("too-short"), None);
+        let non_hex = "z".repeat(32);
+        assert_eq!(saved_token(&non_hex), None);
     }
 }
