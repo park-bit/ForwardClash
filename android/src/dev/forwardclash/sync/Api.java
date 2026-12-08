@@ -112,6 +112,7 @@ final class Api {
     static void download(Config cfg, String path, OutputStream out) throws IOException {
         HttpURLConnection conn = open(cfg, path, "GET");
         try {
+            conn.setReadTimeout(30000);
             int code = conn.getResponseCode();
             if (code != 200) {
                 throw new IOException("HTTP " + code);
@@ -125,6 +126,8 @@ final class Api {
     private static String post(Config cfg, String path, byte[] body, String type) throws IOException {
         HttpURLConnection conn = open(cfg, path, "POST");
         try {
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(30000);
             conn.setDoOutput(true);
             conn.setFixedLengthStreamingMode(body.length);
             conn.setRequestProperty("Content-Type", type);

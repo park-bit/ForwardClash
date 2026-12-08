@@ -56,6 +56,14 @@ final class ClipState {
                 }
             }
         }
+        String path = uri.getPath();
+        if (path != null) {
+            String lower = path.toLowerCase(java.util.Locale.US);
+            if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                    || lower.endsWith(".webp") || lower.endsWith(".gif")) {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -77,18 +85,28 @@ final class ClipState {
                 return;
             }
             IO.execute(() -> {
-                byte[] png;
-                try {
-                    png = encodeImage(appContext, uri);
-                } catch (Exception e) {
-                    Log.w(TAG, "image read failed: " + e.getMessage());
-                    if (afterLocalRead != null) {
-                        afterLocalRead.run();
+                byte[] png = null;
+                Exception lastErr = null;
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    try {
+                        png = encodeImage(appContext, uri);
+                        break;
+                    } catch (Exception e) {
+                        lastErr = e;
+                        try {
+                            Thread.sleep(250);
+                        } catch (InterruptedException ignored) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
                     }
-                    return;
                 }
                 if (afterLocalRead != null) {
                     afterLocalRead.run();
+                }
+                if (png == null) {
+                    Log.w(TAG, "image read failed: " + (lastErr == null ? "unknown" : lastErr.getMessage()));
+                    return;
                 }
                 String hash = sha256(png);
                 if (!hash.isEmpty() && hash.equals(lastPushedImageHash)) {
@@ -99,6 +117,7 @@ final class ClipState {
                     lastPushedImageHash = hash;
                     lastApplied = "";
                     lastAppliedImageUri = "";
+                    SyncService.clearLastImage();
                     recordPushedImageKey(resp);
                     Log.w(TAG, "sent clipboard image (" + png.length + " bytes)");
                     SyncService.note("Clipboard picture sent to PC");
@@ -125,6 +144,9 @@ final class ClipState {
                 Api.postText(cfg, value);
                 lastApplied = "";
                 lastAppliedImageUri = "";
+                lastPushedImageHash = "";
+                lastPushedImageKey = "";
+                SyncService.clearLastImage();
                 Log.w(TAG, "sent " + value.length() + " clipboard chars");
                 SyncService.note("Clipboard sent to PC: " + SyncService.preview(value));
             } catch (Exception e) {
@@ -144,7 +166,7 @@ final class ClipState {
             BitmapFactory.decodeStream(in, null, bounds);
         }
         int sample = 1;
-        while (bounds.outWidth / sample > 4096 || bounds.outHeight / sample > 4096) {
+        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) {
             sample *= 2;
         }
         BitmapFactory.Options options = new BitmapFactory.Options();

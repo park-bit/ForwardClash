@@ -76,22 +76,24 @@ public class ClipAccessibilityService extends AccessibilityService {
             boolean recentSelection = now - lastSelectionAt < 8000;
             if (looksLikeCopyAction(event) || recentSelection) {
                 lastSelectionAt = 0;
-                scheduleCapture(160, false);
+                scheduleCapture(260, false);
             }
             return;
         }
 
         if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
-            if (containsKeyword(event, "copied")) {
-                scheduleCapture(100, true);
+            if (containsKeyword(event, "copied") || containsKeyword(event, "clipboard")) {
+                scheduleCapture(180, true);
             }
             return;
         }
 
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg != null && "com.android.systemui".equals(pkg.toString())
-                    && (containsKeyword(event, "clip") || containsKeyword(event, "copied"))) {
-                scheduleCapture(100, true);
+                    && (containsKeyword(event, "clip")
+                    || containsKeyword(event, "copied")
+                    || containsKeyword(event, "image"))) {
+                scheduleCapture(180, true);
             }
         }
     }
@@ -127,7 +129,9 @@ public class ClipAccessibilityService extends AccessibilityService {
     }
 
     private static boolean looksLikeCopyAction(AccessibilityEvent event) {
-        return containsKeyword(event, "copy") || containsKeyword(event, "cut");
+        return containsKeyword(event, "copy")
+                || containsKeyword(event, "cut")
+                || containsKeyword(event, "clipboard");
     }
 
     private static boolean containsKeyword(AccessibilityEvent event, String keyword) {
