@@ -184,7 +184,11 @@ impl DeviceHub {
         let changed = {
             let mut g = lock(&self.state);
             let now = Instant::now();
-            let before = g.lan_peers.iter().find(|p| p.ip == ip).map(|p| p.name.clone());
+            let before = g
+                .lan_peers
+                .iter()
+                .find(|p| p.ip == ip)
+                .map(|p| p.name.clone());
             if let Some(existing) = g.lan_peers.iter_mut().find(|p| p.ip == ip || p.id == id) {
                 existing.id = id.to_string();
                 existing.name = clean.clone();
@@ -521,8 +525,7 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
             }
         }
         if let Some(ip) = resolved_ip.as_deref() {
-            g.paired_names
-                .insert(ip.to_string(), target.name.clone());
+            g.paired_names.insert(ip.to_string(), target.name.clone());
         }
         g.on_change
     };
@@ -590,7 +593,9 @@ pub fn request_pair(app: &App, req: &mut Request) -> Reply {
         return fail(400, "invalid id");
     }
     let raw_name = body["name"].as_str().unwrap_or("");
-    let name = app.devices.record_request(clean_id.clone(), raw_name.into(), ip);
+    let name = app
+        .devices
+        .record_request(clean_id.clone(), raw_name.into(), ip);
     ok_json(json!({ "ok": true, "id": clean_id, "name": name }))
 }
 
