@@ -1,33 +1,34 @@
 package dev.lanlink.sync;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.net.Uri;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * Android 10+ only lets the focused app or an accessibility service read the
- * clipboard, so this binding is what makes background phone-to-PC sync work.
- * It never inspects screen content: it only watches clipboard changes.
+ * Watches for copy actions across Android. On Android 10+, background apps
+ * cannot read the clipboard directly, so when a copy happens in another app
+ * this service briefly launches ClipCaptureActivity to read and push it.
  */
 public class ClipAccessibilityService extends AccessibilityService {
     private static final String TAG = "LanLinkClip";
 
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final ClipboardManager.OnPrimaryClipChangedListener listener = this::onClipChanged;
+    private final Runnable launchCapture = this::openCaptureActivity;
 
     private ClipboardManager clipboard;
     private Config cfg;
+    private long lastSelectionAt = 0;
+    private long lastCaptureAt = 0;
 
     @Override
     protected void onServiceConnected() {
@@ -41,91 +42,106 @@ public class ClipAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacks(launchCapture);
         if (clipboard != null) {
             clipboard.removePrimaryClipChangedListener(listener);
         }
-        io.shutdownNow();
         super.onDestroy();
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // Clipboard listening does not need events.
+        if (event == null || cfg == null || !cfg.configured() || !cfg.clipboard()) {
+            return;
+        }
+        CharSequence pkg = event.getPackageName();
+        if (pkg != null && getPackageName().equals(pkg.toString())) {
+            return;
+        }
+
+        int type = event.getEventType();
+        long now = SystemClock.elapsedRealtime();
+
+        if (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
+            int from = event.getFromIndex();
+            int to = event.getToIndex();
+            if (from >= 0 && to >= 0 && from != to) {
+                lastSelectionAt = now;
+            }
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            boolean recentSelection = now - lastSelectionAt < 8000;
+            if (looksLikeCopyAction(event) || recentSelection) {
+                lastSelectionAt = 0;
+                scheduleCapture();
+            }
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            if (containsKeyword(event, "copied")) {
+                scheduleCapture();
+            }
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (pkg != null && "com.android.systemui".equals(pkg.toString())
+                    && (containsKeyword(event, "clip") || containsKeyword(event, "copied"))) {
+                scheduleCapture();
+            }
+        }
     }
 
     @Override
     public void onInterrupt() {
     }
 
-    private void onClipChanged() {
+    private void scheduleCapture() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastCaptureAt < 650) {
+            return;
+        }
+        lastCaptureAt = now;
+        handler.removeCallbacks(launchCapture);
+        handler.postDelayed(launchCapture, 130);
+    }
+
+    private void openCaptureActivity() {
         if (cfg == null || !cfg.configured() || !cfg.clipboard()) {
             return;
         }
-        ClipData clip = clipboard.getPrimaryClip();
-        if (clip == null || clip.getItemCount() == 0) {
-            return;
+        Intent intent = new Intent(this, ClipCaptureActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        startActivity(intent);
+    }
+
+    private static boolean looksLikeCopyAction(AccessibilityEvent event) {
+        return containsKeyword(event, "copy") || containsKeyword(event, "cut");
+    }
+
+    private static boolean containsKeyword(AccessibilityEvent event, String keyword) {
+        CharSequence desc = event.getContentDescription();
+        if (desc != null && desc.toString().toLowerCase(Locale.ROOT).contains(keyword)) {
+            return true;
         }
-        ClipData.Item item = clip.getItemAt(0);
-        Uri uri = item.getUri();
-        if (uri != null && isImage(uri)) {
-            // coerceToText() would turn a picture URI into its content:// path.
-            io.execute(() -> sendImage(uri));
-            return;
-        }
-        CharSequence text = item.coerceToText(this);
-        if (text != null && text.length() > 0) {
-            String value = text.toString();
-            if (value.equals(ClipState.lastApplied) || value.equals(ClipState.lastPushed)) {
-                return;
-            }
-            ClipState.lastPushed = value;
-            io.execute(() -> {
-                try {
-                    Api.postText(cfg, value);
-                    ClipState.lastApplied = "";
-                    Log.w(TAG, "sent " + value.length() + " clipboard chars");
-                    SyncService.note("Clipboard sent to PC: " + SyncService.preview(value));
-                } catch (Exception e) {
-                    Log.w(TAG, "text send failed: " + e.getMessage());
-                    ClipState.lastPushed = "";
+        List<CharSequence> texts = event.getText();
+        if (texts != null) {
+            for (CharSequence t : texts) {
+                if (t != null && t.toString().toLowerCase(Locale.ROOT).contains(keyword)) {
+                    return true;
                 }
-            });
-            return;
+            }
         }
+        CharSequence cls = event.getClassName();
+        return cls != null && cls.toString().toLowerCase(Locale.ROOT).contains(keyword);
     }
 
-    private boolean isImage(Uri uri) {
-        String type = getContentResolver().getType(uri);
-        return type != null && type.startsWith("image/");
-    }
-
-    private void sendImage(Uri uri) {
-        try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                BitmapFactory.decodeStream(in, null, bounds);
-            }
-            int sample = 1;
-            while (bounds.outWidth / sample > 4096 || bounds.outHeight / sample > 4096) {
-                sample *= 2;
-            }
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = sample;
-            Bitmap bitmap;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                bitmap = BitmapFactory.decodeStream(in, null, options);
-            }
-            if (bitmap == null) {
-                return;
-            }
-            ByteArrayOutputStream png = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
-            bitmap.recycle();
-            Api.postImage(cfg, png.toByteArray());
-            Log.i(TAG, "sent clipboard image");
-        } catch (Exception e) {
-            Log.w(TAG, "image send failed: " + e.getMessage());
+    private void onClipChanged() {
+        if (clipboard != null) {
+            ClipState.pushAuto(this, cfg, clipboard.getPrimaryClip());
         }
     }
 }

@@ -16,8 +16,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.database.Cursor;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
@@ -277,9 +275,9 @@ public class SyncService extends Service {
         }
         ClipData.Item item = clip.getItemAt(0);
         Uri uri = item.getUri();
-        if (uri != null && isImage(uri)) {
+        if (uri != null && ClipState.isImage(this, uri)) {
             try {
-                sendClipboardImage(uri);
+                ClipState.sendImage(this, cfg, uri);
                 publish("Clipboard picture sent to the PC", true);
             } catch (Exception e) {
                 publish("Could not send the picture", true);
@@ -298,36 +296,6 @@ public class SyncService extends Service {
         } catch (Exception e) {
             publish("Could not reach the PC", true);
         }
-    }
-
-    private boolean isImage(Uri uri) {
-        String type = getContentResolver().getType(uri);
-        return type != null && type.startsWith("image/");
-    }
-
-    private void sendClipboardImage(Uri uri) throws Exception {
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            BitmapFactory.decodeStream(in, null, options);
-        }
-        int sample = 1;
-        while (options.outWidth / sample > 4096 || options.outHeight / sample > 4096) {
-            sample *= 2;
-        }
-        BitmapFactory.Options decode = new BitmapFactory.Options();
-        decode.inSampleSize = sample;
-        Bitmap bitmap;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            bitmap = BitmapFactory.decodeStream(in, null, decode);
-        }
-        if (bitmap == null) {
-            throw new Exception("could not read the picture");
-        }
-        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
-        bitmap.recycle();
-        Api.postImage(cfg, png.toByteArray());
     }
 
     // -------------------------------------------------------------------- files
