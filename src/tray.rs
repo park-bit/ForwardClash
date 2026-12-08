@@ -251,7 +251,14 @@ fn open_shell(target: &str) {
     let file = wide(target);
     // SAFETY: valid nul-terminated UTF-16 strings passed to ShellExecuteW.
     unsafe {
-        ShellExecuteW(null_mut(), op.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL);
+        ShellExecuteW(
+            null_mut(),
+            op.as_ptr(),
+            file.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 
@@ -260,7 +267,12 @@ fn show_info(title: &str, body: &str) {
     let b = wide(body);
     // SAFETY: valid nul-terminated UTF-16 strings passed to MessageBoxW.
     unsafe {
-        MessageBoxW(null_mut(), b.as_ptr(), t.as_ptr(), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(
+            null_mut(),
+            b.as_ptr(),
+            t.as_ptr(),
+            MB_OK | MB_ICONINFORMATION,
+        );
     }
 }
 
@@ -314,7 +326,13 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
     let mut key: isize = 0;
     // SAFETY: Win32 registry write/delete under HKCU with valid pointers and closed handle.
     unsafe {
-        let open_err = RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut key);
+        let open_err = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_SET_VALUE,
+            &mut key,
+        );
         if open_err != ERROR_SUCCESS {
             return Err(std::io::Error::from_raw_os_error(open_err));
         }
@@ -322,7 +340,14 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
             let exe = std::env::current_exe()?;
             let cmd = wide(&format!("\"{}\" --tray", exe.display()));
             let byte_len = std::mem::size_of_val(cmd.as_slice()) as u32;
-            RegSetValueExW(key, name.as_ptr(), 0, REG_SZ, cmd.as_ptr().cast::<u8>(), byte_len)
+            RegSetValueExW(
+                key,
+                name.as_ptr(),
+                0,
+                REG_SZ,
+                cmd.as_ptr().cast::<u8>(),
+                byte_len,
+            )
         } else {
             RegDeleteValueW(key, name.as_ptr())
         };
@@ -336,24 +361,26 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
 }
 
 fn launch_mirror() {
-    std::thread::spawn(|| match Command::new("scrcpy").stdin(Stdio::null()).output() {
-        Ok(out) if !out.status.success() => {
-            let msg = String::from_utf8_lossy(&out.stderr);
-            let trimmed = msg.trim();
-            if trimmed.is_empty() {
-                show_info(
-                    "LanLink Mirror",
-                    "No Android device detected by adb. Connect via USB debugging, or use the Mirror tab in the LanLink phone page for Wireless debugging.",
-                );
-            } else {
-                show_info("LanLink Mirror", trimmed);
+    std::thread::spawn(|| {
+        match Command::new("scrcpy").stdin(Stdio::null()).output() {
+            Ok(out) if !out.status.success() => {
+                let msg = String::from_utf8_lossy(&out.stderr);
+                let trimmed = msg.trim();
+                if trimmed.is_empty() {
+                    show_info(
+                        "LanLink Mirror",
+                        "No Android device detected by adb. Connect via USB debugging, or use the Mirror tab in the LanLink phone page for Wireless debugging.",
+                    );
+                } else {
+                    show_info("LanLink Mirror", trimmed);
+                }
             }
+            Ok(_) => {}
+            Err(_) => show_info(
+                "LanLink Mirror",
+                "scrcpy was not found on PATH.\n\nInstall scrcpy (which includes adb) and add its folder to PATH, then try again.",
+            ),
         }
-        Ok(_) => {}
-        Err(_) => show_info(
-            "LanLink Mirror",
-            "scrcpy was not found on PATH.\n\nInstall scrcpy (which includes adb) and add its folder to PATH, then try again.",
-        ),
     });
 }
 
@@ -377,7 +404,11 @@ fn show_menu(hwnd: *mut c_void) {
 
         let items = [
             (MF_STRING, CMD_OPEN_UI, "Open LanLink in browser"),
-            (MF_STRING, CMD_OPEN_RECEIVED, "Open received folder (from phone)"),
+            (
+                MF_STRING,
+                CMD_OPEN_RECEIVED,
+                "Open received folder (from phone)",
+            ),
             (MF_STRING, CMD_OPEN_SEND, "Open send folder (for phone)"),
             (MF_STRING, CMD_MIRROR, "Mirror phone screen (scrcpy)"),
             (MF_SEPARATOR, 0, ""),
@@ -398,7 +429,15 @@ fn show_menu(hwnd: *mut c_void) {
         let mut pt = Point { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         SetForegroundWindow(hwnd);
-        TrackPopupMenu(menu, TPM_BOTTOMALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        TrackPopupMenu(
+            menu,
+            TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            null(),
+        );
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
     }
