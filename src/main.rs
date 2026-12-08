@@ -1,6 +1,8 @@
 mod clip;
 mod files;
 mod mirror;
+#[cfg(windows)]
+mod tray;
 
 use std::io::{Cursor, Read, Write};
 use std::net::UdpSocket;
@@ -338,6 +340,12 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         token_file.display()
     );
     println!();
+
+    #[cfg(windows)]
+    {
+        let start_hidden = std::env::args().any(|a| a == "--tray");
+        tray::spawn(url, app.inbox.clone(), app.outbox.clone(), start_hidden);
+    }
 
     let workers = (0..4).map(|_| {
         let (app, server) = (app.clone(), server.clone());
