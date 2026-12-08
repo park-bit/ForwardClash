@@ -1,6 +1,5 @@
 //! Automatic phone discovery (LAN UDP + ADB/mDNS) and one-click pairing.
 
-use std::collections::HashMap;
 use std::net::UdpSocket;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -15,13 +14,16 @@ pub const DISCOVERY_PORT_OFFSET: u16 = 1;
 const PAIR_TTL: Duration = Duration::from_secs(300);
 const APPROVED_TTL: Duration = Duration::from_secs(60);
 const LAN_PEER_TTL: Duration = Duration::from_secs(120);
+const DISMISS_TTL: Duration = Duration::from_secs(300);
 const ADB_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const MAX_PENDING: usize = 16;
 const MAX_LAN_PEERS: usize = 16;
+const MAX_PAIRED: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceView {
     pub id: String,
+    pub device_id: Option<String>,
     pub name: String,
     pub ip: Option<String>,
     pub usb_serial: Option<String>,
@@ -36,6 +38,7 @@ impl DeviceView {
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
+            "deviceId": self.device_id,
             "name": self.name,
             "ip": self.ip,
             "paired": self.paired,
@@ -76,11 +79,27 @@ struct LanPeer {
     last_seen: Instant,
 }
 
+#[derive(Clone)]
+struct PairedEntry {
+    id: Option<String>,
+    ip: String,
+    name: String,
+}
+
+#[derive(Clone)]
+struct DismissedEntry {
+    id: Option<String>,
+    ip: Option<String>,
+    name: String,
+    at: Instant,
+}
+
 #[derive(Default)]
 struct HubState {
     pending: Vec<PendingPair>,
     lan_peers: Vec<LanPeer>,
-    paired_names: HashMap<String, String>,
+    paired: Vec<PairedEntry>,
+    dismissed: Vec<DismissedEntry>,
     adb: Vec<AdbDevice>,
     mdns: Vec<MdnsEntry>,
     last_digest: String,
@@ -94,28 +113,58 @@ pub struct DeviceHub {
 
 impl DeviceHub {
     pub fn seed_known_ip(&self, ip: Option<&str>) {
-        if let Some(addr) = ip.filter(|s| !s.is_empty()) {
-            let mut g = lock(&self.state);
-            g.paired_names
-                .entry(addr.to_string())
-                .or_insert_with(|| addr.to_string());
+        let Some(addr) = ip.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let mut g = lock(&self.state);
+        if g.paired.iter().any(|e| e.ip == addr) {
+            return;
         }
+        if g.paired.len() >= MAX_PAIRED {
+            g.paired.remove(0);
+        }
+        g.paired.push(PairedEntry {
+            id: None,
+            ip: addr.to_string(),
+            name: addr.to_string(),
+        });
     }
 
-    pub fn record_paired_name(&self, ip: &str, name: &str) {
+    pub fn record_paired_name(&self, ip: &str, dev_id: Option<&str>, dev_name: Option<&str>) {
         if ip.is_empty() || ip == "127.0.0.1" || ip == "::1" {
             return;
         }
-        let clean = sanitize_name(name, ip);
+        let clean_id = dev_id.map(str::trim).filter(|s| !s.is_empty());
+        let clean_name = dev_name.map(|n| sanitize_name(n, ip)).unwrap_or_else(|| ip.into());
         let changed = {
             let mut g = lock(&self.state);
-            let prev = g.paired_names.get(ip).cloned();
-            if prev.as_deref() != Some(clean.as_str()) {
-                g.paired_names.insert(ip.to_string(), clean);
-                true
+            let now = Instant::now();
+            unhide(&mut g.dismissed, clean_id, Some(ip), &clean_name, now);
+            let existing = find_paired_index(&g.paired, clean_id, Some(ip), Some(&clean_name));
+            let next = if let Some(idx) = existing {
+                let prev = &g.paired[idx];
+                let merged_name = prefer_name(&prev.name, &clean_name);
+                let merged_id = clean_id.map(str::to_string).or_else(|| prev.id.clone());
+                let same = prev.ip == ip && prev.name == merged_name && prev.id == merged_id;
+                g.paired[idx] = PairedEntry {
+                    id: merged_id,
+                    ip: ip.to_string(),
+                    name: merged_name,
+                };
+                dedup_paired(&mut g.paired, idx);
+                !same
             } else {
-                false
-            }
+                if g.paired.len() >= MAX_PAIRED {
+                    g.paired.remove(0);
+                }
+                g.paired.push(PairedEntry {
+                    id: clean_id.map(str::to_string),
+                    ip: ip.to_string(),
+                    name: clean_name,
+                });
+                true
+            };
+            next
         };
         if changed {
             notify_if_changed(self);
@@ -131,22 +180,28 @@ impl DeviceHub {
         let cb = {
             let mut g = lock(&self.state);
             let now = Instant::now();
+            unhide(&mut g.dismissed, Some(&id), Some(&ip), &clean_name, now);
             g.pending
                 .retain(|p| now.duration_since(p.created_at) <= PAIR_TTL && !p.consumed);
 
-            if let Some(existing) = g.pending.iter_mut().find(|p| p.id == id || p.ip == ip) {
-                existing.id = id;
-                existing.name = clean_name.clone();
-                existing.ip = ip.clone();
-                existing.created_at = now;
-                existing.approved_at = None;
-                existing.consumed = false;
+            if let Some(idx) = g
+                .pending
+                .iter()
+                .position(|p| p.id == id || p.ip == ip || names_match(&p.name, &clean_name))
+            {
+                let item = &mut g.pending[idx];
+                item.id = id.clone();
+                item.name = prefer_name(&item.name, &clean_name);
+                item.ip = ip.clone();
+                item.created_at = now;
+                item.approved_at = None;
+                item.consumed = false;
             } else {
                 if g.pending.len() >= MAX_PENDING {
                     g.pending.remove(0);
                 }
                 g.pending.push(PendingPair {
-                    id,
+                    id: id.clone(),
                     name: clean_name.clone(),
                     ip: ip.clone(),
                     created_at: now,
@@ -154,7 +209,7 @@ impl DeviceHub {
                     consumed: false,
                 });
             }
-            upsert_lan_peer(&mut g.lan_peers, &clean_name, &ip, now);
+            upsert_lan_peer(&mut g.lan_peers, &id, &clean_name, &ip, now);
             g.on_change
         };
         if let Some(f) = cb {
@@ -184,28 +239,17 @@ impl DeviceHub {
         let changed = {
             let mut g = lock(&self.state);
             let now = Instant::now();
+            if is_dismissed(&g.dismissed, Some(id), Some(ip), &clean, now) {
+                return;
+            }
             let before = g
                 .lan_peers
                 .iter()
-                .find(|p| p.ip == ip)
-                .map(|p| p.name.clone());
-            if let Some(existing) = g.lan_peers.iter_mut().find(|p| p.ip == ip || p.id == id) {
-                existing.id = id.to_string();
-                existing.name = clean.clone();
-                existing.ip = ip.to_string();
-                existing.last_seen = now;
-            } else {
-                if g.lan_peers.len() >= MAX_LAN_PEERS {
-                    g.lan_peers.remove(0);
-                }
-                g.lan_peers.push(LanPeer {
-                    id: id.to_string(),
-                    name: clean.clone(),
-                    ip: ip.to_string(),
-                    last_seen: now,
-                });
-            }
-            before.as_deref() != Some(&clean)
+                .find(|p| p.id == id || p.ip == ip || names_match(&p.name, &clean))
+                .map(|p| (p.ip.clone(), p.name.clone()));
+            upsert_lan_peer(&mut g.lan_peers, id, &clean, ip, now);
+            before.as_ref().map(|(bip, bname)| (bip.as_str(), bname.as_str()))
+                != Some((ip, clean.as_str()))
         };
         if changed {
             notify_if_changed(self);
@@ -222,20 +266,110 @@ impl DeviceHub {
     }
 }
 
-fn upsert_lan_peer(peers: &mut Vec<LanPeer>, name: &str, ip: &str, now: Instant) {
-    if let Some(existing) = peers.iter_mut().find(|p| p.ip == ip) {
-        existing.name = name.to_string();
-        existing.last_seen = now;
+fn unhide(
+    dismissed: &mut Vec<DismissedEntry>,
+    id: Option<&str>,
+    ip: Option<&str>,
+    name: &str,
+    now: Instant,
+) {
+    dismissed.retain(|d| {
+        if now.duration_since(d.at) > DISMISS_TTL {
+            return false;
+        }
+        !(matches_identity(
+            d.id.as_deref(),
+            d.ip.as_deref(),
+            &d.name,
+            id,
+            ip,
+            Some(name),
+        ))
+    });
+}
+
+fn is_dismissed(
+    dismissed: &[DismissedEntry],
+    id: Option<&str>,
+    ip: Option<&str>,
+    name: &str,
+    now: Instant,
+) -> bool {
+    dismissed.iter().any(|d| {
+        now.duration_since(d.at) <= DISMISS_TTL
+            && matches_identity(d.id.as_deref(), d.ip.as_deref(), &d.name, id, ip, Some(name))
+    })
+}
+
+fn upsert_lan_peer(peers: &mut Vec<LanPeer>, id: &str, name: &str, ip: &str, now: Instant) {
+    if let Some(idx) = peers
+        .iter()
+        .position(|p| p.id == id || p.ip == ip || names_match(&p.name, name))
+    {
+        let merged = prefer_name(&peers[idx].name, name);
+        peers[idx] = LanPeer {
+            id: id.to_string(),
+            name: merged,
+            ip: ip.to_string(),
+            last_seen: now,
+        };
+        let keep_ip = peers[idx].ip.clone();
+        let keep_name = peers[idx].name.clone();
+        let mut kept_one = false;
+        peers.retain(|p| {
+            let dup = p.id == id || p.ip == keep_ip || names_match(&p.name, &keep_name);
+            if dup {
+                if !kept_one {
+                    kept_one = true;
+                    return true;
+                }
+                return false;
+            }
+            true
+        });
         return;
     }
     if peers.len() >= MAX_LAN_PEERS {
         peers.remove(0);
     }
     peers.push(LanPeer {
-        id: ip.to_string(),
+        id: id.to_string(),
         name: name.to_string(),
         ip: ip.to_string(),
         last_seen: now,
+    });
+}
+
+fn find_paired_index(
+    list: &[PairedEntry],
+    id: Option<&str>,
+    ip: Option<&str>,
+    name: Option<&str>,
+) -> Option<usize> {
+    list.iter()
+        .position(|e| matches_identity(e.id.as_deref(), Some(&e.ip), &e.name, id, ip, name))
+}
+
+fn dedup_paired(list: &mut Vec<PairedEntry>, keep_idx: usize) {
+    let keep = list[keep_idx].clone();
+    let mut kept = false;
+    list.retain(|e| {
+        let same = matches_identity(
+            e.id.as_deref(),
+            Some(&e.ip),
+            &e.name,
+            keep.id.as_deref(),
+            Some(&keep.ip),
+            Some(&keep.name),
+        );
+        if same {
+            if !kept {
+                kept = true;
+                return true;
+            }
+            return false;
+        }
+        true
     });
 }
 
@@ -274,6 +408,73 @@ fn sanitize_name(raw: &str, fallback: &str) -> String {
     }
 }
 
+fn is_generic_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed.is_empty()
+        || trimmed.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ':')
+        || matches!(
+            trimmed.to_ascii_lowercase().as_str(),
+            "phone" | "phone browser" | "android phone" | "windows browser" | "mac browser"
+        )
+}
+
+fn names_match(a: &str, b: &str) -> bool {
+    if is_generic_name(a) || is_generic_name(b) {
+        return false;
+    }
+    let al = a.trim().to_ascii_lowercase();
+    let bl = b.trim().to_ascii_lowercase();
+    if al == bl {
+        return true;
+    }
+    al.ends_with(&format!(" {bl}")) || bl.ends_with(&format!(" {al}"))
+}
+
+fn matches_identity(
+    a_id: Option<&str>,
+    a_ip: Option<&str>,
+    a_name: &str,
+    b_id: Option<&str>,
+    b_ip: Option<&str>,
+    b_name: Option<&str>,
+) -> bool {
+    if let (Some(x), Some(y)) = (
+        a_id.filter(|s| !s.is_empty()),
+        b_id.filter(|s| !s.is_empty()),
+    ) {
+        if x == y {
+            return true;
+        }
+    }
+    if let (Some(x), Some(y)) = (
+        a_ip.filter(|s| !s.is_empty()),
+        b_ip.filter(|s| !s.is_empty()),
+    ) {
+        if x == y {
+            return true;
+        }
+    }
+    b_name.is_some_and(|bn| names_match(a_name, bn))
+}
+
+fn find_view_match(
+    views: &[DeviceView],
+    id: Option<&str>,
+    ip: Option<&str>,
+    name: Option<&str>,
+) -> Option<usize> {
+    views.iter().position(|v| {
+        matches_identity(
+            v.device_id.as_deref(),
+            v.ip.as_deref(),
+            &v.name,
+            id,
+            ip,
+            name,
+        )
+    })
+}
+
 fn clean_mdns_name(instance: &str, fallback: &str) -> String {
     let trimmed = instance.strip_prefix("adb-").unwrap_or(instance);
     if let Some((serial, _)) = trimmed.rsplit_once('-') {
@@ -289,9 +490,8 @@ fn prefer_name(existing: &str, candidate: &str) -> String {
         return existing.to_string();
     }
     if existing.is_empty()
-        || existing == "Phone"
-        || existing.chars().all(|c| c.is_ascii_digit() || c == '.')
-        || candidate.len() > existing.len() && candidate.contains(existing)
+        || is_generic_name(existing)
+        || (candidate.len() > existing.len() && names_match(existing, candidate))
     {
         candidate.to_string()
     } else {
@@ -307,13 +507,17 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
             continue;
         }
         let is_paired = p.approved_at.is_some();
-        if let Some(v) = views.iter_mut().find(|v| v.ip.as_deref() == Some(&p.ip)) {
+        if let Some(idx) = find_view_match(&views, Some(&p.id), Some(&p.ip), Some(&p.name)) {
+            let v = &mut views[idx];
+            v.device_id.get_or_insert_with(|| p.id.clone());
+            v.ip = Some(p.ip.clone());
             v.name = prefer_name(&v.name, &p.name);
             v.pending_pair_id = Some(p.id.clone());
             v.paired |= is_paired;
         } else {
             views.push(DeviceView {
-                id: format!("ip:{}", p.ip),
+                id: format!("dev:{}", p.id),
+                device_id: Some(p.id.clone()),
                 name: p.name.clone(),
                 ip: Some(p.ip.clone()),
                 usb_serial: None,
@@ -330,17 +534,31 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
         if now.duration_since(peer.last_seen) > LAN_PEER_TTL {
             continue;
         }
-        if let Some(v) = views.iter_mut().find(|v| v.ip.as_deref() == Some(&peer.ip)) {
+        if is_dismissed(&g.dismissed, Some(&peer.id), Some(&peer.ip), &peer.name, now) {
+            continue;
+        }
+        if let Some(idx) =
+            find_view_match(&views, Some(&peer.id), Some(&peer.ip), Some(&peer.name))
+        {
+            let v = &mut views[idx];
+            v.device_id.get_or_insert_with(|| peer.id.clone());
+            if v.ip.is_none() {
+                v.ip = Some(peer.ip.clone());
+            }
             v.name = prefer_name(&v.name, &peer.name);
         } else {
+            let is_paired =
+                find_paired_index(&g.paired, Some(&peer.id), Some(&peer.ip), Some(&peer.name))
+                    .is_some();
             views.push(DeviceView {
                 id: format!("ip:{}", peer.ip),
+                device_id: (!peer.id.is_empty()).then(|| peer.id.clone()),
                 name: peer.name.clone(),
                 ip: Some(peer.ip.clone()),
                 usb_serial: None,
                 wifi_target: None,
                 pending_pair_id: None,
-                paired: g.paired_names.contains_key(&peer.ip),
+                paired: is_paired,
                 adb_ready: false,
                 transport: String::new(),
             });
@@ -356,22 +574,11 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
         } else {
             dev.ip.clone()
         };
+        if is_dismissed(&g.dismissed, None, mdns_ip.as_deref(), &dev.model, now) {
+            continue;
+        }
 
-        let matched_idx = views.iter().position(|v| {
-            if let Some(ip) = mdns_ip.as_deref() {
-                if v.ip.as_deref() == Some(ip) {
-                    return true;
-                }
-            }
-            dev.is_usb
-                && !dev.model.is_empty()
-                && (v.name.eq_ignore_ascii_case(&dev.model)
-                    || v.name
-                        .to_ascii_lowercase()
-                        .ends_with(&format!(" {}", dev.model.to_ascii_lowercase())))
-        });
-
-        if let Some(idx) = matched_idx {
+        if let Some(idx) = find_view_match(&views, None, mdns_ip.as_deref(), Some(&dev.model)) {
             let v = &mut views[idx];
             v.name = prefer_name(&v.name, &dev.model);
             v.adb_ready = true;
@@ -388,14 +595,17 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
                 Some(ip) => format!("ip:{ip}"),
                 None => format!("adb:{}", dev.serial),
             };
+            let is_paired = find_paired_index(&g.paired, None, mdns_ip.as_deref(), Some(&dev.model))
+                .is_some();
             views.push(DeviceView {
                 id,
+                device_id: None,
                 name: dev.model.clone(),
                 ip: mdns_ip,
                 usb_serial: dev.is_usb.then(|| dev.serial.clone()),
                 wifi_target: (!dev.is_usb).then(|| dev.serial.clone()),
                 pending_pair_id: None,
-                paired: false,
+                paired: is_paired,
                 adb_ready: true,
                 transport: String::new(),
             });
@@ -406,35 +616,55 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
         let Some(ip) = entry.ip.as_deref() else {
             continue;
         };
-        if let Some(v) = views.iter_mut().find(|v| v.ip.as_deref() == Some(ip)) {
+        let mdns_name = clean_mdns_name(&entry.instance, ip);
+        if is_dismissed(&g.dismissed, None, Some(ip), &mdns_name, now) {
+            continue;
+        }
+        if let Some(idx) = find_view_match(&views, None, Some(ip), Some(&mdns_name)) {
+            let v = &mut views[idx];
             v.adb_ready = true;
             if v.wifi_target.is_none() {
                 v.wifi_target = Some(entry.target.clone());
             }
         } else {
+            let is_paired =
+                find_paired_index(&g.paired, None, Some(ip), Some(&mdns_name)).is_some();
             views.push(DeviceView {
                 id: format!("ip:{ip}"),
-                name: clean_mdns_name(&entry.instance, ip),
+                device_id: None,
+                name: mdns_name,
                 ip: Some(ip.to_string()),
                 usb_serial: None,
                 wifi_target: Some(entry.target.clone()),
                 pending_pair_id: None,
-                paired: g.paired_names.contains_key(ip),
+                paired: is_paired,
                 adb_ready: true,
                 transport: String::new(),
             });
         }
     }
 
-    for (ip, name) in &g.paired_names {
-        if let Some(v) = views.iter_mut().find(|v| v.ip.as_deref() == Some(ip)) {
+    for entry in &g.paired {
+        if let Some(idx) =
+            find_view_match(&views, entry.id.as_deref(), Some(&entry.ip), Some(&entry.name))
+        {
+            let v = &mut views[idx];
             v.paired = true;
-            v.name = prefer_name(&v.name, name);
+            v.device_id.get_or_insert_with(|| entry.id.clone().unwrap_or_default());
+            if v.device_id.as_deref() == Some("") {
+                v.device_id = None;
+            }
+            v.name = prefer_name(&v.name, &entry.name);
         } else {
             views.push(DeviceView {
-                id: format!("ip:{ip}"),
-                name: name.clone(),
-                ip: Some(ip.clone()),
+                id: entry
+                    .id
+                    .as_deref()
+                    .map(|id| format!("dev:{id}"))
+                    .unwrap_or_else(|| format!("ip:{}", entry.ip)),
+                device_id: entry.id.clone(),
+                name: entry.name.clone(),
+                ip: Some(entry.ip.clone()),
                 usb_serial: None,
                 wifi_target: None,
                 pending_pair_id: None,
@@ -477,6 +707,18 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
     views
 }
 
+fn find_target(list: &[DeviceView], id: &str) -> Option<DeviceView> {
+    list.iter()
+        .find(|d| {
+            d.id == id
+                || d.device_id.as_deref() == Some(id)
+                || d.pending_pair_id.as_deref() == Some(id)
+                || d.ip.as_deref() == Some(id)
+                || d.usb_serial.as_deref() == Some(id)
+        })
+        .cloned()
+}
+
 pub fn snapshot(app: &App) -> Vec<DeviceView> {
     let g = lock(&app.devices.state);
     build_views(&g, Instant::now())
@@ -489,19 +731,16 @@ pub fn refresh_adb(app: &App) {
 
 pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
     let list = snapshot(app);
-    let target = list
-        .into_iter()
-        .find(|d| {
-            d.id == id
-                || d.pending_pair_id.as_deref() == Some(id)
-                || d.ip.as_deref() == Some(id)
-                || d.usb_serial.as_deref() == Some(id)
-        })
-        .ok_or_else(|| "device is no longer visible".to_string())?;
+    let target = find_target(&list, id).ok_or_else(|| "device is no longer visible".to_string())?;
 
     let mut resolved_ip = target.ip.clone();
     if target.usb_serial.is_some() || target.wifi_target.is_some() || resolved_ip.is_some() {
-        let pc_url = format!("http://{}:{}", app.lan_ip, app.port);
+        let host = resolved_ip
+            .as_deref()
+            .and_then(crate::lan_ip_for)
+            .or_else(crate::lan_ip)
+            .unwrap_or_else(|| app.lan_ip.clone());
+        let pc_url = format!("http://{host}:{}", app.port);
         if let Some(ip) = mirror::connect_adb_and_pair_app(
             target.usb_serial.as_deref(),
             target.wifi_target.as_deref(),
@@ -516,6 +755,13 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
     let cb = {
         let mut g = lock(&app.devices.state);
         let now = Instant::now();
+        unhide(
+            &mut g.dismissed,
+            target.device_id.as_deref(),
+            resolved_ip.as_deref(),
+            &target.name,
+            now,
+        );
         for p in &mut g.pending {
             let same_id = target.pending_pair_id.as_deref() == Some(p.id.as_str());
             let same_ip = resolved_ip.as_deref() == Some(p.ip.as_str())
@@ -525,7 +771,22 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
             }
         }
         if let Some(ip) = resolved_ip.as_deref() {
-            g.paired_names.insert(ip.to_string(), target.name.clone());
+            if let Some(idx) = find_paired_index(
+                &g.paired,
+                target.device_id.as_deref(),
+                Some(ip),
+                Some(&target.name),
+            ) {
+                g.paired[idx].ip = ip.to_string();
+                g.paired[idx].name = prefer_name(&g.paired[idx].name, &target.name);
+                dedup_paired(&mut g.paired, idx);
+            } else {
+                g.paired.push(PairedEntry {
+                    id: target.device_id.clone(),
+                    ip: ip.to_string(),
+                    name: target.name.clone(),
+                });
+            }
         }
         g.on_change
     };
@@ -544,7 +805,7 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
         .find(|d| {
             d.id == target.id
                 || (resolved_ip.is_some() && d.ip == resolved_ip)
-                || d.name == target.name
+                || names_match(&d.name, &target.name)
         })
         .unwrap_or(DeviceView {
             paired: true,
@@ -552,6 +813,114 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
             ..target
         });
     Ok(updated)
+}
+
+pub fn disconnect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
+    let list = snapshot(app);
+    let target = find_target(&list, id).ok_or_else(|| "device not found".to_string())?;
+
+    mirror::disconnect_adb(target.wifi_target.as_deref(), target.ip.as_deref());
+
+    let cb = {
+        let mut g = lock(&app.devices.state);
+        g.paired.retain(|e| {
+            !matches_identity(
+                e.id.as_deref(),
+                Some(&e.ip),
+                &e.name,
+                target.device_id.as_deref(),
+                target.ip.as_deref(),
+                Some(&target.name),
+            )
+        });
+        for p in &mut g.pending {
+            if matches_identity(
+                Some(&p.id),
+                Some(&p.ip),
+                &p.name,
+                target.device_id.as_deref(),
+                target.ip.as_deref(),
+                Some(&target.name),
+            ) {
+                p.approved_at = None;
+            }
+        }
+        g.on_change
+    };
+
+    app.clear_phone_ip_if(target.ip.as_deref());
+    refresh_adb(app);
+    if let Some(f) = cb {
+        f();
+    }
+
+    Ok(DeviceView {
+        paired: false,
+        wifi_target: None,
+        transport: if target.usb_serial.is_some() {
+            "USB".to_string()
+        } else {
+            "Disconnected".to_string()
+        },
+        ..target
+    })
+}
+
+pub fn remove_by_id(app: &App, id: &str) -> Result<String, String> {
+    let list = snapshot(app);
+    let target = find_target(&list, id).ok_or_else(|| "device not found".to_string())?;
+
+    mirror::disconnect_adb(target.wifi_target.as_deref(), target.ip.as_deref());
+
+    let cb = {
+        let mut g = lock(&app.devices.state);
+        let now = Instant::now();
+        g.paired.retain(|e| {
+            !matches_identity(
+                e.id.as_deref(),
+                Some(&e.ip),
+                &e.name,
+                target.device_id.as_deref(),
+                target.ip.as_deref(),
+                Some(&target.name),
+            )
+        });
+        g.lan_peers.retain(|p| {
+            !matches_identity(
+                Some(&p.id),
+                Some(&p.ip),
+                &p.name,
+                target.device_id.as_deref(),
+                target.ip.as_deref(),
+                Some(&target.name),
+            )
+        });
+        g.pending.retain(|p| {
+            !matches_identity(
+                Some(&p.id),
+                Some(&p.ip),
+                &p.name,
+                target.device_id.as_deref(),
+                target.ip.as_deref(),
+                Some(&target.name),
+            )
+        });
+        g.dismissed.push(DismissedEntry {
+            id: target.device_id.clone(),
+            ip: target.ip.clone(),
+            name: target.name.clone(),
+            at: now,
+        });
+        g.on_change
+    };
+
+    app.clear_phone_ip_if(target.ip.as_deref());
+    refresh_adb(app);
+    if let Some(f) = cb {
+        f();
+    }
+
+    Ok(target.name)
 }
 
 pub fn auto_token(app: &App, req: &Request) -> Reply {
@@ -632,6 +1001,32 @@ pub fn connect_http(app: &App, req: &mut Request) -> Reply {
     }
 }
 
+pub fn disconnect_http(app: &App, req: &mut Request) -> Reply {
+    let Some(body) = read_json(req) else {
+        return fail(400, "bad request");
+    };
+    let Some(id) = body["id"].as_str() else {
+        return fail(400, "missing id");
+    };
+    match disconnect_by_id(app, id) {
+        Ok(device) => ok_json(json!({ "ok": true, "device": device.to_json() })),
+        Err(msg) => fail(404, &msg),
+    }
+}
+
+pub fn remove_http(app: &App, req: &mut Request) -> Reply {
+    let Some(body) = read_json(req) else {
+        return fail(400, "bad request");
+    };
+    let Some(id) = body["id"].as_str() else {
+        return fail(400, "missing id");
+    };
+    match remove_by_id(app, id) {
+        Ok(name) => ok_json(json!({ "ok": true, "name": name })),
+        Err(msg) => fail(404, &msg),
+    }
+}
+
 pub fn spawn(app: Arc<App>, on_change: fn()) {
     app.devices.set_on_change(on_change);
 
@@ -650,13 +1045,6 @@ fn run_udp_discovery(app: &App) {
         return;
     };
     let pc_name = sysinfo::System::host_name().unwrap_or_else(|| "PC".to_string());
-    let reply = json!({
-        "app": "ForwardClash",
-        "pc": pc_name,
-        "host": app.lan_ip,
-        "port": app.port,
-    })
-    .to_string();
 
     let mut buf = [0u8; 2048];
     loop {
@@ -674,13 +1062,23 @@ fn run_udp_discovery(app: &App) {
         let peer_id = pkt["id"].as_str().unwrap_or(&ip);
         let peer_name = pkt["name"].as_str().unwrap_or("Phone");
         app.devices.record_lan_peer(peer_id, peer_name, &ip);
+        let host = crate::lan_ip_for(&ip)
+            .or_else(crate::lan_ip)
+            .unwrap_or_else(|| app.lan_ip.clone());
+        let reply = json!({
+            "app": "ForwardClash",
+            "pc": pc_name,
+            "host": host,
+            "port": app.port,
+        })
+        .to_string();
         let _ = sock.send_to(reply.as_bytes(), peer);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_views, DeviceHub, HubState};
+    use super::{build_views, names_match, DeviceHub, HubState};
     use crate::mirror::{AdbDevice, MdnsEntry};
     use std::time::Instant;
 
@@ -716,6 +1114,22 @@ mod tests {
         assert_eq!(views[0].usb_serial.as_deref(), Some("3080861152000FC"));
         assert_eq!(views[0].wifi_target.as_deref(), Some("192.168.1.6:5555"));
         assert_eq!(views[0].transport, "Tap to connect");
+    }
+
+    #[test]
+    fn deduplicates_same_device_across_different_network_ips() {
+        let hub = DeviceHub::default();
+        hub.record_paired_name("192.168.1.6", Some("and-123"), Some("vivo I2011"));
+        hub.record_lan_peer("and-123", "vivo I2011", "10.0.0.14");
+        hub.record_paired_name("10.0.0.14", Some("and-123"), Some("vivo I2011"));
+
+        let g = crate::lock(&hub.state);
+        let views = build_views(&g, Instant::now());
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].ip.as_deref(), Some("10.0.0.14"));
+        assert_eq!(views[0].name, "vivo I2011");
+        assert!(names_match("vivo I2011", "I2011"));
+        assert!(!names_match("Pixel 8", "Pixel 8 Pro"));
     }
 
     #[test]

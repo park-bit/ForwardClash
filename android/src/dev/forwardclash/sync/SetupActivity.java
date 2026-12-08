@@ -34,18 +34,9 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
-import java.net.InetAddress;
-import java.net.InterfaceAddress;
-import java.net.NetworkInterface;
-import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Enumeration;
-import java.util.List;
 
 /** One-time setup screen. After saving, sync runs entirely in the background. */
 public class SetupActivity extends Activity {
@@ -354,56 +345,15 @@ public class SetupActivity extends Activity {
     private void discoverLoop() {
         String id = cfg.deviceId();
         String name = Config.deviceName();
-        String host = null;
-        int port = Config.DEFAULT_PORT;
-        String pcName = "PC";
-
-        try (DatagramSocket sock = new DatagramSocket()) {
-            sock.setBroadcast(true);
-            sock.setSoTimeout(1200);
-            byte[] payload = new JSONObject()
-                    .put("app", "ForwardClash")
-                    .put("id", id)
-                    .put("name", name)
-                    .toString()
-                    .getBytes(StandardCharsets.UTF_8);
-
-            List<InetAddress> targets = broadcastAddresses();
-            byte[] buf = new byte[2048];
-            for (int attempt = 0; attempt < 4 && alive && !Thread.currentThread().isInterrupted(); attempt++) {
-                for (InetAddress addr : targets) {
-                    try {
-                        DatagramPacket pkt = new DatagramPacket(payload, payload.length, addr, Config.DEFAULT_PORT + 1);
-                        sock.send(pkt);
-                    } catch (Exception ignored) {
-                    }
-                }
-                try {
-                    DatagramPacket resp = new DatagramPacket(buf, buf.length);
-                    sock.receive(resp);
-                    JSONObject json = new JSONObject(new String(resp.getData(), 0, resp.getLength(), StandardCharsets.UTF_8));
-                    if ("ForwardClash".equals(json.optString("app"))) {
-                        host = json.optString("host", resp.getAddress().getHostAddress());
-                        port = json.optInt("port", Config.DEFAULT_PORT);
-                        pcName = json.optString("pc", host);
-                        break;
-                    }
-                } catch (SocketTimeoutException ignored) {
-                }
-            }
-        } catch (Exception e) {
-            setPairHint("Could not scan Wi-Fi: " + e.getMessage());
+        Api.PcEndpoint found = Api.discoverPc(cfg, 4);
+        if (found == null) {
+            setPairHint("No ForwardClash PC found on this Wi-Fi or hotspot. Make sure ForwardClash is running on your PC.");
             return;
         }
 
-        if (host == null || host.isEmpty()) {
-            setPairHint("No ForwardClash PC found on this Wi-Fi. Make sure ForwardClash is running on your PC.");
-            return;
-        }
-
-        final String foundHost = host;
-        final int foundPort = port;
-        final String foundPc = pcName;
+        final String foundHost = found.host;
+        final int foundPort = found.port;
+        final String foundPc = found.pcName;
         runOnUiThread(() -> {
             if (!isFinishing() && !isDestroyed()) {
                 hostField.setText(foundHost);
@@ -440,28 +390,6 @@ public class SetupActivity extends Activity {
         } catch (Exception e) {
             setPairHint("PC found at " + foundHost + ", wait error: " + e.getMessage());
         }
-    }
-
-    private List<InetAddress> broadcastAddresses() {
-        List<InetAddress> list = new ArrayList<>();
-        try {
-            list.add(InetAddress.getByName("255.255.255.255"));
-            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
-            while (nics != null && nics.hasMoreElements()) {
-                NetworkInterface nic = nics.nextElement();
-                if (!nic.isUp() || nic.isLoopback()) {
-                    continue;
-                }
-                for (InterfaceAddress ia : nic.getInterfaceAddresses()) {
-                    InetAddress bcast = ia.getBroadcast();
-                    if (bcast != null && !list.contains(bcast)) {
-                        list.add(bcast);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return list;
     }
 
     private static String httpCall(String target, String method, byte[] body) throws Exception {

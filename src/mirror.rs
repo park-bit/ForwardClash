@@ -310,6 +310,21 @@ pub(crate) fn connect_adb_and_pair_app(
     resolved_ip
 }
 
+pub(crate) fn disconnect_adb(wifi_target: Option<&str>, ip: Option<&str>) {
+    let adb = resolve_adb();
+    if let Some(target) = wifi_target {
+        if target.contains(':') {
+            let _ = run_adb(&adb, &["disconnect", target]);
+        }
+    }
+    if let Some(addr) = ip {
+        let endpoint = format!("{addr}:5555");
+        if wifi_target != Some(endpoint.as_str()) {
+            let _ = run_adb(&adb, &["disconnect", &endpoint]);
+        }
+    }
+}
+
 fn matches_ip(serial: &str, ip: Option<&str>) -> bool {
     ip.is_some_and(|addr| serial.starts_with(addr) && serial[addr.len()..].starts_with(':'))
 }

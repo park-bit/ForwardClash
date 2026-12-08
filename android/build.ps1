@@ -57,8 +57,8 @@ if ($LASTEXITCODE) { throw 'aapt2 compile failed' }
     --java $gen `
     --min-sdk-version 29 `
     --target-sdk-version 33 `
-    --version-code 3 `
-    --version-name '0.4.1' `
+    --version-code 4 `
+    --version-name '0.4.2' `
     (Join-Path $out 'res.zip')
 if ($LASTEXITCODE) { throw 'aapt2 link failed' }
 

@@ -229,6 +229,12 @@ public class SyncService extends Service {
                 ok = false;
                 hadError = true;
                 Log.w(TAG, "sync failed: " + e.getMessage());
+                Api.PcEndpoint found = Api.discoverPc(cfg, 2);
+                if (found != null && (!found.host.equals(cfg.host()) || found.port != cfg.port())) {
+                    cfg.setEndpoint(found.host, found.port);
+                    Log.w(TAG, "rediscovered PC at " + cfg.base());
+                    continue;
+                }
                 publish("PC unreachable - retrying", false);
             }
             sleep(ok ? 2000 : 6000);

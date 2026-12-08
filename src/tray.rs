@@ -117,6 +117,8 @@ const CMD_HIDE: usize = 1007;
 const CMD_QUIT: usize = 1008;
 const IDC_DEVICES_TITLE: usize = 1009;
 const CMD_DEV_0: usize = 1010;
+const CMD_DEV_DISCONNECT: usize = 1013;
+const CMD_DEV_REMOVE: usize = 1014;
 const MAX_DEVICE_SLOTS: usize = 3;
 
 struct TrayState {
@@ -555,8 +557,20 @@ pub fn ensure_default_startup(data_dir: &std::path::Path) {
     }
 }
 
+fn current_url(state: &TrayState) -> String {
+    let ip = state
+        .app
+        .last_phone_ip()
+        .as_deref()
+        .and_then(crate::lan_ip_for)
+        .or_else(crate::lan_ip)
+        .unwrap_or_else(|| state.app.lan_ip.clone());
+    format!("http://{ip}:{}/#{}", state.app.port, state.app.token)
+}
+
 fn open_pair_qr(state: &TrayState) {
-    let svg = qr_svg(&state.url);
+    let url = current_url(state);
+    let svg = qr_svg(&url);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>ForwardClash Pairing</title>\
         <style>body{{font:15px/1.5 system-ui,sans-serif;background:#0b0d10;color:#f1f3f5;\
@@ -569,7 +583,7 @@ fn open_pair_qr(state: &TrayState) {
         <div class=\"box\"><h2>Scan with your phone</h2>{svg}\
         <p><a href=\"{0}\"><code>{0}</code></a></p><p>Token: <code>{1}</code></p>\
         <p>Received: <code>{2}</code><br>Send: <code>{3}</code></p></div>",
-        state.url,
+        url,
         state.app.token,
         state.app.inbox.display(),
         state.app.outbox.display(),
@@ -578,7 +592,7 @@ fn open_pair_qr(state: &TrayState) {
     if std::fs::write(&file, html).is_ok() {
         open_shell(&file.to_string_lossy());
     } else {
-        open_shell(&state.url);
+        open_shell(&url);
     }
 }
 
@@ -630,6 +644,42 @@ fn connect_device_slot(slot: usize) {
     });
 }
 
+fn manage_primary_device(remove: bool) {
+    let Some(state) = STATE.get() else { return };
+    let devs = crate::devices::snapshot(&state.app);
+    let active_ip = state.app.last_phone_ip();
+    let target = devs
+        .iter()
+        .find(|d| active_ip.is_some() && d.ip == active_ip)
+        .or_else(|| devs.first())
+        .cloned();
+    let Some(dev) = target else { return };
+
+    let verb = if remove { "Removing" } else { "Disconnecting" };
+    *crate::lock(panel_note()) = Some(format!("{verb} {}...", dev.name));
+    let panel = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+    if !panel.is_null() {
+        refresh_panel(panel);
+    }
+
+    let app = state.app.clone();
+    std::thread::spawn(move || {
+        let msg = if remove {
+            match crate::devices::remove_by_id(&app, &dev.id) {
+                Ok(name) => format!("Removed: {name}"),
+                Err(err) => err,
+            }
+        } else {
+            match crate::devices::disconnect_by_id(&app, &dev.id) {
+                Ok(d) => format!("Disconnected: {}", d.name),
+                Err(err) => err,
+            }
+        };
+        *crate::lock(panel_note()) = Some(msg);
+        notify_devices_changed();
+    });
+}
+
 fn show_menu(hwnd: *mut c_void) {
     // SAFETY: Win32 popup menu APIs on the tray window's own thread.
     unsafe {
@@ -645,6 +695,11 @@ fn show_menu(hwnd: *mut c_void) {
                     let w = wide(&dev.display_label());
                     AppendMenuW(menu, MF_STRING, CMD_DEV_0 + i, w.as_ptr());
                 }
+                let primary = &devs[0].name;
+                let disc_w = wide(&format!("Disconnect {primary}"));
+                let rem_w = wide(&format!("Remove {primary}"));
+                AppendMenuW(menu, MF_STRING, CMD_DEV_DISCONNECT, disc_w.as_ptr());
+                AppendMenuW(menu, MF_STRING, CMD_DEV_REMOVE, rem_w.as_ptr());
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
         }
@@ -724,6 +779,8 @@ fn make_font(dpi: i32, px: i32, weight: i32) -> *mut c_void {
 
 fn button_label(id: usize) -> &'static str {
     match id {
+        CMD_DEV_DISCONNECT => "Disconnect",
+        CMD_DEV_REMOVE => "Remove",
         CMD_OPEN_UI => "Open in browser",
         CMD_SHOW_QR => "Show pairing QR code",
         CMD_OPEN_RECEIVED => "Open received folder",
@@ -910,6 +967,37 @@ fn build_panel(
 
         let btn_h = scale(dpi, 34);
         let gap = scale(dpi, 8);
+        let half = (cw - gap) / 2;
+        add_control(
+            hwnd,
+            h_instance,
+            ControlSpec {
+                class: "BUTTON",
+                text: button_label(CMD_DEV_DISCONNECT),
+                style: BS_OWNERDRAW | WS_TABSTOP,
+                id: CMD_DEV_DISCONNECT,
+                x: pad,
+                y,
+                w: half,
+                h: scale(dpi, 30),
+                font: body_font,
+            },
+        );
+        add_control(
+            hwnd,
+            h_instance,
+            ControlSpec {
+                class: "BUTTON",
+                text: button_label(CMD_DEV_REMOVE),
+                style: BS_OWNERDRAW | WS_TABSTOP,
+                id: CMD_DEV_REMOVE,
+                x: pad + half + gap,
+                y,
+                w: half,
+                h: scale(dpi, 30),
+                font: body_font,
+            },
+        );
         let buttons = [
             CMD_OPEN_UI,
             CMD_SHOW_QR,
@@ -1035,6 +1123,47 @@ unsafe fn layout_panel(hwnd: *mut c_void, device_count: usize) {
         }
     }
 
+    let half = (cw - gap) / 2;
+    let disc_btn = GetDlgItem(hwnd, CMD_DEV_DISCONNECT as i32);
+    let rem_btn = GetDlgItem(hwnd, CMD_DEV_REMOVE as i32);
+    if device_count > 0 {
+        let act_h = scale(dpi, 30);
+        if !disc_btn.is_null() {
+            SetWindowPos(
+                disc_btn,
+                null_mut(),
+                pad,
+                y,
+                half,
+                act_h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            ShowWindow(disc_btn, SW_SHOW);
+            InvalidateRect(disc_btn, null(), 1);
+        }
+        if !rem_btn.is_null() {
+            SetWindowPos(
+                rem_btn,
+                null_mut(),
+                pad + half + gap,
+                y,
+                half,
+                act_h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            ShowWindow(rem_btn, SW_SHOW);
+            InvalidateRect(rem_btn, null(), 1);
+        }
+        y += act_h + gap;
+    } else {
+        if !disc_btn.is_null() {
+            ShowWindow(disc_btn, SW_HIDE);
+        }
+        if !rem_btn.is_null() {
+            ShowWindow(rem_btn, SW_HIDE);
+        }
+    }
+
     y += scale(dpi, 4);
     let buttons = [
         CMD_OPEN_UI,
@@ -1075,7 +1204,6 @@ unsafe fn layout_panel(hwnd: *mut c_void, device_count: usize) {
     }
     y += scale(dpi, 34);
 
-    let half = (cw - gap) / 2;
     let hide_btn = GetDlgItem(hwnd, CMD_HIDE as i32);
     if !hide_btn.is_null() {
         SetWindowPos(
@@ -1361,7 +1489,8 @@ fn refresh_panel(hwnd: *mut c_void) {
     let count = devs.len();
     *crate::lock(devices_cache()) = devs;
 
-    let base_url = state.url.split('#').next().unwrap_or(&state.url);
+    let url = current_url(state);
+    let base_url = url.split('#').next().unwrap_or(&state.url);
     let note = crate::lock(panel_note()).clone();
     let phone = note.unwrap_or_else(|| {
         state
@@ -1423,7 +1552,7 @@ fn handle_command(cmd: usize, from_panel: bool) {
             if from_panel {
                 hide_panel();
             }
-            open_shell(&state.url);
+            open_shell(&current_url(state));
         }
         CMD_SHOW_QR => {
             if from_panel {
@@ -1459,6 +1588,8 @@ fn handle_command(cmd: usize, from_panel: bool) {
                 refresh_panel(panel);
             }
         }
+        CMD_DEV_DISCONNECT => manage_primary_device(false),
+        CMD_DEV_REMOVE => manage_primary_device(true),
         CMD_HIDE | IDCANCEL => hide_panel(),
         CMD_QUIT => {
             let panel = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
@@ -1533,7 +1664,7 @@ unsafe extern "system" fn wnd_proc(
             } else if l_param == WM_LBUTTONDBLCLK {
                 if let Some(state) = STATE.get() {
                     hide_panel();
-                    open_shell(&state.url);
+                    open_shell(&current_url(state));
                 }
             }
             0

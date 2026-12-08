@@ -85,6 +85,13 @@ final class Config {
                 .apply();
     }
 
+    void setEndpoint(String host, int port) {
+        prefs.edit()
+                .putString("host", host.trim())
+                .putInt("port", port)
+                .apply();
+    }
+
     long mediaBaseline() {
         return prefs.getLong("mediaBaseline", 0);
     }

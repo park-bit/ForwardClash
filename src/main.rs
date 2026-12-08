@@ -55,6 +55,19 @@ impl App {
     pub fn last_phone_ip(&self) -> Option<String> {
         lock(&self.phone_ip).clone()
     }
+
+    pub fn clear_phone_ip_if(&self, ip: Option<&str>) {
+        let mut guard = lock(&self.phone_ip);
+        let should_clear = match (ip, guard.as_deref()) {
+            (None, _) => true,
+            (Some(target), Some(cur)) => target == cur,
+            (Some(_), None) => false,
+        };
+        if should_clear {
+            *guard = None;
+            let _ = std::fs::remove_file(self.data_dir.join("phone_ip"));
+        }
+    }
 }
 
 pub type Reply = Response<Box<dyn Read + Send>>;
@@ -234,11 +247,17 @@ fn handle(app: &App, mut req: Request) {
                 .iter()
                 .find(|h| h.field.equiv("X-Device-Name"))
                 .map(|h| h.value.as_str().to_string());
+            let dev_id = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("X-Device-Id"))
+                .map(|h| h.value.as_str().to_string());
             if let Some(addr) = req.remote_addr() {
                 let ip = addr.ip().to_string();
                 app.remember_phone_ip(&ip);
-                if let Some(name) = dev_name.as_deref() {
-                    app.devices.record_paired_name(&ip, name);
+                if dev_name.is_some() || dev_id.is_some() {
+                    app.devices
+                        .record_paired_name(&ip, dev_id.as_deref(), dev_name.as_deref());
                 }
             }
             match (req.method().clone(), path) {
@@ -252,6 +271,10 @@ fn handle(app: &App, mut req: Request) {
                 (Method::Get, "/api/processes") => processes(app),
                 (Method::Get, "/api/devices") => devices::list_json(app),
                 (Method::Post, "/api/devices/connect") => devices::connect_http(app, &mut req),
+                (Method::Post, "/api/devices/disconnect") => {
+                    devices::disconnect_http(app, &mut req)
+                }
+                (Method::Post, "/api/devices/remove") => devices::remove_http(app, &mut req),
                 (Method::Post, "/api/mirror") => mirror::start(app, &mut req),
                 _ => fail(404, "not found"),
             }
@@ -307,13 +330,22 @@ fn load_token() -> std::io::Result<(String, PathBuf, PathBuf)> {
 }
 
 /// LAN address of this machine. A UDP "connect" sends no packets.
-fn lan_ip() -> Option<String> {
+pub fn lan_ip() -> Option<String> {
     let s = UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("192.168.255.254:9")
         .or_else(|_| s.connect("10.255.255.254:9"))
         .or_else(|_| s.connect("1.1.1.1:9"))
         .ok()?;
-    Some(s.local_addr().ok()?.ip().to_string())
+    let ip = s.local_addr().ok()?.ip();
+    (!ip.is_loopback()).then(|| ip.to_string())
+}
+
+/// Local interface IP used to reach a given peer IP (router Wi-Fi or phone hotspot).
+pub fn lan_ip_for(peer_ip: &str) -> Option<String> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect((peer_ip, 9)).ok()?;
+    let ip = s.local_addr().ok()?.ip();
+    (!ip.is_loopback()).then(|| ip.to_string())
 }
 
 fn print_qr(url: &str) {

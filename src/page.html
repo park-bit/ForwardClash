@@ -51,7 +51,7 @@ textarea,input[type=text],input[type=search]{width:100%;border:1px solid var(--l
 textarea{min-height:104px;resize:vertical}
 textarea:focus,input[type=text]:focus,input[type=search]:focus{border-color:var(--acc)}
 textarea[readonly]{opacity:.9}
-input::placeholder,textarea::placeholder{color:var(--mut);opacity:.75}
+input::placeholder,textarea::placeholder{color:var(--mut);opacity:1}
 button,.btn{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1px solid transparent;border-radius:var(--radius-sm);background:var(--acc);color:#fff;font:600 14px/1 system-ui,sans-serif;padding:13px 16px;text-align:center;text-decoration:none;cursor:pointer;transition:background .12s,transform .08s,opacity .15s}
 button:hover,.btn:hover{background:var(--acc-h)}
 button:active,.btn:active{transform:scale(.99)}
@@ -81,7 +81,7 @@ img{max-width:100%;border-radius:var(--radius-sm);display:block;margin-bottom:10
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:var(--bg2);border:1px solid var(--line);padding:2px 5px;border-radius:4px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
-.stat .label{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.stat .label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:700}
 .stat strong{display:block;font-size:clamp(17px,4.8vw,22px);letter-spacing:-.02em;margin:4px 0 10px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .meter{height:6px;border-radius:3px;background:var(--bg2);overflow:hidden}
 .meter i{display:block;height:100%;width:0;border-radius:3px;background:var(--acc);transition:width .4s ease}
@@ -101,7 +101,7 @@ progress::-webkit-progress-bar{background:var(--bg2);border-radius:3px}
 progress::-webkit-progress-value{background:var(--acc);border-radius:3px}
 progress::-moz-progress-bar{background:var(--acc);border-radius:3px}
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));width:min(94vw,652px);display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);z-index:30;box-shadow:0 12px 32px rgba(0,0,0,.5)}
-nav button{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;background:none;border:0;color:var(--mut);border-radius:var(--radius-sm);padding:8px 4px;font:600 10.5px/1 system-ui,sans-serif;width:auto}
+nav button{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;background:none;border:0;color:var(--mut);border-radius:var(--radius-sm);padding:8px 4px;font:600 11px/1 system-ui,sans-serif;width:auto}
 nav button:hover{background:var(--bg2);color:var(--fg)}
 nav button svg{width:19px;height:19px}
 nav button.on{background:var(--bg2);color:var(--fg);border:1px solid var(--line)}
@@ -115,13 +115,18 @@ section.on{display:block;animation:in .15s ease}
 #auth{position:fixed;inset:0;z-index:60;background:var(--bg);display:grid;place-items:center;padding:24px}
 #auth[hidden]{display:none}
 .auth-card{max-width:420px;width:100%;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:26px 20px}
-.auth-card .logo{margin:0 auto 14px;width:48px;height:48px;border-radius:var(--radius)}
-.auth-card h2{display:block;font-size:18px;text-transform:none;letter-spacing:-.02em;color:var(--fg);margin:0 0 8px;font-weight:700}
+.auth-head{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}
+.auth-head .logo{width:32px;height:32px;border-radius:var(--radius-sm)}
+.auth-card h2{display:block;font-size:18px;text-transform:none;letter-spacing:-.02em;color:var(--fg);margin:0;font-weight:700}
 .auth-card p{color:var(--mut);font-size:14px;margin:0 0 16px;line-height:1.5}
 .host{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);background:var(--bg2);border:1px solid var(--line);padding:9px 10px;border-radius:var(--radius-sm);margin-bottom:14px;word-break:break-all}
-.dev-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:11px 12px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--line);color:var(--fg);font:500 14px/1.3 system-ui,sans-serif;cursor:pointer}
+.dev-wrap{display:flex;align-items:stretch;gap:6px;width:100%}
+.dev-row{display:flex;flex:1;min-width:0;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:11px 12px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--line);color:var(--fg);font:500 14px/1.3 system-ui,sans-serif;cursor:pointer}
 .dev-row:hover{border-color:#3a4354;background:#1e232d}
 .dev-row.pending{background:#162038;border-color:#3b82f6}
+.dev-act{flex:none;width:auto;padding:0 10px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--line);color:var(--mut);font:600 12px/1 system-ui,sans-serif;cursor:pointer}
+.dev-act:hover{color:var(--fg);border-color:#3a4354;background:#1e232d}
+.dev-act.danger:hover{color:#fca5a5;border-color:#7f1d1d;background:#2a1215}
 .dev-left{display:flex;align-items:center;gap:10px;min-width:0}
 .dev-left span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dev-dot{width:8px;height:8px;border-radius:99px;flex:none;background:#60a5fa}
@@ -239,8 +244,7 @@ button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-vis
 
 <div id="auth" hidden>
   <div class="auth-card">
-    <span class="logo"><svg aria-hidden="true"><use href="#i-link"/></svg></span>
-    <h2>Connect device</h2>
+    <div class="auth-head"><span class="logo"><svg aria-hidden="true"><use href="#i-link"/></svg></span><h2>Connect device</h2></div>
     <p id="authHint">Waiting for approval. Click this phone's name on your PC to connect without a token or QR code.</p>
     <label class="field" style="text-align:left">Device name<input id="devName" type="text" autocomplete="off" maxlength="48" placeholder="Phone"></label>
     <div class="host" id="host">-</div>
@@ -527,6 +531,8 @@ function renderDevices(list) {
     return;
   }
   const rows = list.map(dev => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dev-wrap';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'dev-row' + (dev.pending ? ' pending' : '');
@@ -548,7 +554,34 @@ function renderDevices(list) {
         await refresh();
       } catch (err) { handle(err); }
     });
-    return btn;
+    wrap.append(btn);
+    if (dev.paired || dev.wifi) {
+      const disc = document.createElement('button');
+      disc.type = 'button';
+      disc.className = 'dev-act';
+      disc.textContent = 'Disconnect';
+      disc.onclick = () => withBusy(disc, async () => {
+        try {
+          await api('/api/devices/disconnect', { id: dev.id });
+          say('Disconnected ' + dev.name);
+          await refresh();
+        } catch (err) { handle(err); }
+      });
+      wrap.append(disc);
+    }
+    const rem = document.createElement('button');
+    rem.type = 'button';
+    rem.className = 'dev-act danger';
+    rem.textContent = 'Remove';
+    rem.onclick = () => withBusy(rem, async () => {
+      try {
+        await api('/api/devices/remove', { id: dev.id });
+        say('Removed ' + dev.name);
+        await refresh();
+      } catch (err) { handle(err); }
+    });
+    wrap.append(rem);
+    return wrap;
   });
   $('devicesList').replaceChildren(...rows);
 }

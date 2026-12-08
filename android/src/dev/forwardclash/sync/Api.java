@@ -6,9 +6,19 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
 
 import org.json.JSONObject;
 
@@ -27,6 +37,7 @@ final class Api {
         conn.setUseCaches(false);
         conn.setRequestProperty("X-Token", cfg.token());
         conn.setRequestProperty("X-Device-Name", Config.deviceName());
+        conn.setRequestProperty("X-Device-Id", cfg.deviceId());
         return conn;
     }
 
@@ -148,6 +159,96 @@ final class Api {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         copy(in, out);
         return out.toString("UTF-8");
+    }
+
+    static final class PcEndpoint {
+        final String host;
+        final int port;
+        final String pcName;
+
+        PcEndpoint(String host, int port, String pcName) {
+            this.host = host;
+            this.port = port;
+            this.pcName = pcName;
+        }
+    }
+
+    /**
+     * Broadcasts UDP discovery across every active IPv4 interface (router Wi-Fi and
+     * mobile hotspot interfaces) so PCs connected to the phone's hotspot are reached too.
+     */
+    static PcEndpoint discoverPc(Config cfg, int attempts) {
+        byte[] payload;
+        try {
+            payload = new JSONObject()
+                    .put("app", "ForwardClash")
+                    .put("id", cfg.deviceId())
+                    .put("name", Config.deviceName())
+                    .toString()
+                    .getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+
+        List<InetAddress[]> targets = interfaceTargets();
+        byte[] buf = new byte[2048];
+        for (int attempt = 0; attempt < attempts && !Thread.currentThread().isInterrupted(); attempt++) {
+            for (InetAddress[] pair : targets) {
+                InetAddress localAddr = pair[0];
+                InetAddress targetAddr = pair[1];
+                try (DatagramSocket sock = localAddr != null
+                        ? new DatagramSocket(0, localAddr)
+                        : new DatagramSocket()) {
+                    sock.setBroadcast(true);
+                    sock.setSoTimeout(700);
+                    sock.send(new DatagramPacket(payload, payload.length, targetAddr, Config.DEFAULT_PORT + 1));
+                    DatagramPacket resp = new DatagramPacket(buf, buf.length);
+                    sock.receive(resp);
+                    JSONObject json = new JSONObject(new String(resp.getData(), 0, resp.getLength(), StandardCharsets.UTF_8));
+                    if ("ForwardClash".equals(json.optString("app"))) {
+                        String host = json.optString("host", resp.getAddress().getHostAddress());
+                        int port = json.optInt("port", Config.DEFAULT_PORT);
+                        String pc = json.optString("pc", host);
+                        if (host != null && !host.isEmpty()) {
+                            return new PcEndpoint(host, port, pc);
+                        }
+                    }
+                } catch (SocketTimeoutException ignored) {
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<InetAddress[]> interfaceTargets() {
+        List<InetAddress[]> out = new ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
+            while (nics != null && nics.hasMoreElements()) {
+                NetworkInterface nic = nics.nextElement();
+                if (!nic.isUp() || nic.isLoopback()) {
+                    continue;
+                }
+                for (InterfaceAddress ia : nic.getInterfaceAddresses()) {
+                    if (!(ia.getAddress() instanceof Inet4Address)) {
+                        continue;
+                    }
+                    InetAddress local = ia.getAddress();
+                    InetAddress bcast = ia.getBroadcast();
+                    if (bcast != null) {
+                        out.add(new InetAddress[]{local, bcast});
+                    }
+                    out.add(new InetAddress[]{local, InetAddress.getByName("255.255.255.255")});
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            out.add(new InetAddress[]{null, InetAddress.getByName("255.255.255.255")});
+        } catch (Exception ignored) {
+        }
+        return out;
     }
 
     static void copy(InputStream in, OutputStream out) throws IOException {
