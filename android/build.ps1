@@ -19,14 +19,14 @@ if (-not $sdk -or -not (Test-Path $sdk)) {
 if (-not $sdk -or -not (Test-Path $sdk)) { throw "Android SDK not found. Set ANDROID_HOME." }
 
 $buildTools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory |
+    Where-Object { $_.Name -match '^\d+(\.\d+)*$' -and (Test-Path (Join-Path $_.FullName 'aapt2.exe')) } |
     Sort-Object { [version]$_.Name } -Descending |
-    Where-Object { Test-Path (Join-Path $_.FullName 'aapt2.exe') } |
     Select-Object -First 1
 if (-not $buildTools) { throw "No build-tools with aapt2 in $sdk" }
 
 $platform = Get-ChildItem (Join-Path $sdk 'platforms') -Directory |
-    Where-Object { Test-Path (Join-Path $_.FullName 'android.jar') } |
-    Sort-Object { [version](($_.Name -replace '^android-', '') + '.0') } -Descending |
+    Where-Object { $_.Name -match '^android-(\d+)$' -and (Test-Path (Join-Path $_.FullName 'android.jar')) } |
+    Sort-Object { [int]($_.Name -replace '^android-', '') } -Descending |
     Select-Object -First 1
 if (-not $platform) { throw "No Android platform (android.jar) in $sdk" }
 
