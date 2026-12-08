@@ -63,7 +63,9 @@ pub fn get(app: &App) -> Reply {
     let Some(slot) = with_clipboard(app, |cb| {
         match cb.get_text() {
             Ok(text) if !text.is_empty() => return Ok(ClipSlot::Text(text)),
-            Err(arboard::Error::ClipboardOccupied) => return Err(arboard::Error::ClipboardOccupied),
+            Err(arboard::Error::ClipboardOccupied) => {
+                return Err(arboard::Error::ClipboardOccupied)
+            }
             _ => {}
         }
         match cb.get_image() {
