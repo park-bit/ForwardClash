@@ -216,6 +216,10 @@ public class SyncService extends Service {
             }
             ClipState.lastApplied = text;
             ClipState.lastPushed = "";
+            ClipState.lastAppliedImageUri = "";
+            ClipState.lastPushedImageHash = "";
+            ClipState.lastPushedImageKey = "";
+            ClipState.lastSelfWriteAt = SystemClock.elapsedRealtime();
             try {
                 clipboard.setPrimaryClip(ClipData.newPlainText("LanLink", text));
                 Log.w(TAG, "applied " + text.length() + " chars from PC");
@@ -229,7 +233,7 @@ public class SyncService extends Service {
         }
         if ("image".equals(kind)) {
             String key = clip.optString("key", "");
-            if (key.isEmpty() || key.equals(lastImageId)) {
+            if (key.isEmpty() || key.equals(lastImageId) || key.equals(ClipState.lastPushedImageKey)) {
                 return false;
             }
             savePcImage(key);
@@ -259,6 +263,17 @@ public class SyncService extends Service {
         values.clear();
         values.put(MediaStore.MediaColumns.IS_PENDING, 0);
         getContentResolver().update(uri, values, null, null);
+        ClipState.lastApplied = "";
+        ClipState.lastPushed = "";
+        ClipState.lastPushedImageHash = "";
+        ClipState.lastPushedImageKey = "";
+        ClipState.lastAppliedImageUri = uri.toString();
+        ClipState.lastSelfWriteAt = SystemClock.elapsedRealtime();
+        try {
+            clipboard.setPrimaryClip(ClipData.newUri(getContentResolver(), "LanLink", uri));
+        } catch (Exception e) {
+            Log.w(TAG, "clipboard image write blocked", e);
+        }
         transferred++;
         publish("Picture from the PC saved to Pictures/LanLink", true);
     }
@@ -275,9 +290,13 @@ public class SyncService extends Service {
         }
         ClipData.Item item = clip.getItemAt(0);
         Uri uri = item.getUri();
-        if (uri != null && ClipState.isImage(this, uri)) {
+        if (uri != null && ClipState.isImage(this, clip, uri)) {
             try {
-                ClipState.sendImage(this, cfg, uri);
+                byte[] png = ClipState.encodeImage(this, uri);
+                String resp = Api.postImage(cfg, png);
+                ClipState.recordPushedImageKey(resp);
+                ClipState.lastApplied = "";
+                ClipState.lastAppliedImageUri = "";
                 publish("Clipboard picture sent to the PC", true);
             } catch (Exception e) {
                 publish("Could not send the picture", true);

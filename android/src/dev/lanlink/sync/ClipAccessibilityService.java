@@ -28,7 +28,8 @@ public class ClipAccessibilityService extends AccessibilityService {
     private ClipboardManager clipboard;
     private Config cfg;
     private long lastSelectionAt = 0;
-    private long lastCaptureAt = 0;
+    private long lastClickCaptureAt = 0;
+    private long lastSystemCaptureAt = 0;
 
     @Override
     protected void onServiceConnected() {
@@ -75,14 +76,14 @@ public class ClipAccessibilityService extends AccessibilityService {
             boolean recentSelection = now - lastSelectionAt < 8000;
             if (looksLikeCopyAction(event) || recentSelection) {
                 lastSelectionAt = 0;
-                scheduleCapture();
+                scheduleCapture(160, false);
             }
             return;
         }
 
         if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             if (containsKeyword(event, "copied")) {
-                scheduleCapture();
+                scheduleCapture(100, true);
             }
             return;
         }
@@ -90,7 +91,7 @@ public class ClipAccessibilityService extends AccessibilityService {
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg != null && "com.android.systemui".equals(pkg.toString())
                     && (containsKeyword(event, "clip") || containsKeyword(event, "copied"))) {
-                scheduleCapture();
+                scheduleCapture(100, true);
             }
         }
     }
@@ -99,14 +100,21 @@ public class ClipAccessibilityService extends AccessibilityService {
     public void onInterrupt() {
     }
 
-    private void scheduleCapture() {
+    private void scheduleCapture(long delayMs, boolean fromSystemUi) {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastCaptureAt < 650) {
-            return;
+        if (fromSystemUi) {
+            if (now - ClipState.lastSelfWriteAt < 5000 || now - lastSystemCaptureAt < 400) {
+                return;
+            }
+            lastSystemCaptureAt = now;
+        } else {
+            if (now - lastClickCaptureAt < 650) {
+                return;
+            }
+            lastClickCaptureAt = now;
         }
-        lastCaptureAt = now;
         handler.removeCallbacks(launchCapture);
-        handler.postDelayed(launchCapture, 130);
+        handler.postDelayed(launchCapture, delayMs);
     }
 
     private void openCaptureActivity() {
@@ -114,7 +122,7 @@ public class ClipAccessibilityService extends AccessibilityService {
             return;
         }
         Intent intent = new Intent(this, ClipCaptureActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(intent);
     }
 
@@ -141,7 +149,7 @@ public class ClipAccessibilityService extends AccessibilityService {
 
     private void onClipChanged() {
         if (clipboard != null) {
-            ClipState.pushAuto(this, cfg, clipboard.getPrimaryClip());
+            ClipState.pushAuto(this, cfg, clipboard.getPrimaryClip(), null);
         }
     }
 }

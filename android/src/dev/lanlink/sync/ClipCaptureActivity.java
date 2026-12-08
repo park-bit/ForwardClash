@@ -3,6 +3,7 @@ package dev.lanlink.sync;
 import android.app.Activity;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,7 +22,15 @@ public class ClipCaptureActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         overridePendingTransition(0, 0);
-        handler.postDelayed(timeout, 450);
+        armTimeout();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handled = false;
+        armTimeout();
     }
 
     @Override
@@ -32,20 +41,24 @@ public class ClipCaptureActivity extends Activity {
         }
         handled = true;
         handler.removeCallbacks(timeout);
-        try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
-                ClipState.pushAuto(this, new Config(this), cm.getPrimaryClip());
-            }
-        } finally {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
             finishQuietly();
+            return;
         }
+        // Finish only after local ContentProvider streams (for copied images) have been read.
+        ClipState.pushAuto(this, new Config(this), cm.getPrimaryClip(), () -> runOnUiThread(this::finishQuietly));
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(timeout);
         super.onDestroy();
+    }
+
+    private void armTimeout() {
+        handler.removeCallbacks(timeout);
+        handler.postDelayed(timeout, 1800);
     }
 
     private void finishQuietly() {

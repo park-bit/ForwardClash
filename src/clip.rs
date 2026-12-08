@@ -110,8 +110,9 @@ pub fn set_image(app: &App, req: &mut Request) -> Reply {
         height: h as usize,
         bytes: buf.into(),
     };
+    let key = image_key(&img).to_string();
     match lock(&app.clipboard).as_mut().map(|c| c.set_image(img)) {
-        Some(Ok(())) => ok_json(json!({ "ok": true })),
+        Some(Ok(())) => ok_json(json!({ "ok": true, "key": key })),
         _ => fail(500, "could not set clipboard"),
     }
 }

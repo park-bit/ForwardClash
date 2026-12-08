@@ -1,14 +1,18 @@
 package dev.lanlink.sync;
 
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.util.Log;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -21,43 +25,93 @@ final class ClipState {
     static volatile String lastApplied = "";
     /** Last text the phone copied and we sent to the PC. */
     static volatile String lastPushed = "";
-    /** Last clipboard image URI sent automatically, to avoid re-sending on unrelated events. */
-    static volatile String lastImageUri = "";
+    /** MediaStore URI this app wrote from the PC clipboard, to avoid echoing it back. */
+    static volatile String lastAppliedImageUri = "";
+    /** SHA-256 of the last image pushed to the PC, so reused FileProvider URIs still sync new images. */
+    static volatile String lastPushedImageHash = "";
+    /** Key returned by PC /api/clip/image so the phone does not re-download its own upload. */
+    static volatile String lastPushedImageKey = "";
+    /** Elapsed realtime when this app last wrote to the phone clipboard. */
+    static volatile long lastSelfWriteAt = 0;
 
     private ClipState() {
     }
 
-    static boolean isImage(Context context, Uri uri) {
+    static boolean isImage(Context context, ClipData clip, Uri uri) {
+        if (uri == null) {
+            return false;
+        }
         String type = context.getContentResolver().getType(uri);
-        return type != null && type.startsWith("image/");
+        if (type != null && type.startsWith("image/")) {
+            return true;
+        }
+        if (clip != null) {
+            ClipDescription desc = clip.getDescription();
+            if (desc != null) {
+                for (int i = 0; i < desc.getMimeTypeCount(); i++) {
+                    String mime = desc.getMimeType(i);
+                    if (mime != null && mime.startsWith("image/")) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
-    static void pushAuto(Context context, Config cfg, ClipData clip) {
+    static void pushAuto(Context context, Config cfg, ClipData clip, Runnable afterLocalRead) {
         if (cfg == null || !cfg.configured() || !cfg.clipboard() || clip == null || clip.getItemCount() == 0) {
+            if (afterLocalRead != null) {
+                afterLocalRead.run();
+            }
             return;
         }
         Context appContext = context.getApplicationContext();
         ClipData.Item item = clip.getItemAt(0);
         Uri uri = item.getUri();
-        if (uri != null && isImage(appContext, uri)) {
-            String key = uri.toString();
-            if (key.equals(lastImageUri)) {
+        if (uri != null && isImage(appContext, clip, uri)) {
+            if (uri.toString().equals(lastAppliedImageUri)) {
+                if (afterLocalRead != null) {
+                    afterLocalRead.run();
+                }
                 return;
             }
-            lastImageUri = key;
             IO.execute(() -> {
+                byte[] png;
                 try {
-                    sendImage(appContext, cfg, uri);
-                    Log.w(TAG, "sent clipboard image");
+                    png = encodeImage(appContext, uri);
+                } catch (Exception e) {
+                    Log.w(TAG, "image read failed: " + e.getMessage());
+                    if (afterLocalRead != null) {
+                        afterLocalRead.run();
+                    }
+                    return;
+                }
+                if (afterLocalRead != null) {
+                    afterLocalRead.run();
+                }
+                String hash = sha256(png);
+                if (!hash.isEmpty() && hash.equals(lastPushedImageHash)) {
+                    return;
+                }
+                try {
+                    String resp = Api.postImage(cfg, png);
+                    lastPushedImageHash = hash;
+                    lastApplied = "";
+                    lastAppliedImageUri = "";
+                    recordPushedImageKey(resp);
+                    Log.w(TAG, "sent clipboard image (" + png.length + " bytes)");
                     SyncService.note("Clipboard picture sent to PC");
                 } catch (Exception e) {
-                    lastImageUri = "";
                     Log.w(TAG, "image send failed: " + e.getMessage());
                 }
             });
             return;
         }
         CharSequence text = item.coerceToText(appContext);
+        if (afterLocalRead != null) {
+            afterLocalRead.run();
+        }
         if (text == null || text.length() == 0) {
             return;
         }
@@ -70,6 +124,7 @@ final class ClipState {
             try {
                 Api.postText(cfg, value);
                 lastApplied = "";
+                lastAppliedImageUri = "";
                 Log.w(TAG, "sent " + value.length() + " clipboard chars");
                 SyncService.note("Clipboard sent to PC: " + SyncService.preview(value));
             } catch (Exception e) {
@@ -79,10 +134,13 @@ final class ClipState {
         });
     }
 
-    static void sendImage(Context context, Config cfg, Uri uri) throws Exception {
+    static byte[] encodeImage(Context context, Uri uri) throws Exception {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new Exception("cannot open picture stream");
+            }
             BitmapFactory.decodeStream(in, null, bounds);
         }
         int sample = 1;
@@ -93,6 +151,9 @@ final class ClipState {
         options.inSampleSize = sample;
         Bitmap bitmap;
         try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new Exception("cannot open picture stream");
+            }
             bitmap = BitmapFactory.decodeStream(in, null, options);
         }
         if (bitmap == null) {
@@ -101,6 +162,33 @@ final class ClipState {
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
         bitmap.recycle();
-        Api.postImage(cfg, png.toByteArray());
+        return png.toByteArray();
+    }
+
+    static void recordPushedImageKey(String responseJson) {
+        if (responseJson == null || responseJson.isEmpty()) {
+            return;
+        }
+        try {
+            String key = new JSONObject(responseJson).optString("key", "");
+            if (!key.isEmpty()) {
+                lastPushedImageKey = key;
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String sha256(byte[] data) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xf, 16));
+                sb.append(Character.forDigit(b & 0xf, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 }

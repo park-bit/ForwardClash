@@ -51,8 +51,8 @@ final class Api {
         }
     }
 
-    static void postImage(Config cfg, byte[] png) throws IOException {
-        post(cfg, "/api/clip/image", png, "image/png");
+    static String postImage(Config cfg, byte[] png) throws IOException {
+        return post(cfg, "/api/clip/image", png, "image/png");
     }
 
     /** Streams a file of known length to the PC's received folder. */
@@ -87,7 +87,7 @@ final class Api {
         }
     }
 
-    private static void post(Config cfg, String path, byte[] body, String type) throws IOException {
+    private static String post(Config cfg, String path, byte[] body, String type) throws IOException {
         HttpURLConnection conn = open(cfg, path, "POST");
         try {
             conn.setDoOutput(true);
@@ -100,6 +100,7 @@ final class Api {
             if (code != 200) {
                 throw new IOException("HTTP " + code);
             }
+            return read(conn.getInputStream());
         } finally {
             conn.disconnect();
         }
