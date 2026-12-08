@@ -31,7 +31,7 @@ Downloads and folders:
 | Files offered to the phone | `Downloads\LanLink\send` |
 | Pairing token | `%APPDATA%\lanlink\token` |
 
-System tray and Windows startup: `LanLink.exe` adds a system tray icon with quick links to open the browser page, open the `received` and `send` folders, launch `scrcpy` screen mirroring, show or hide the QR console, and toggle **Run on Windows startup** (which starts `LanLink.exe --tray` silently in the background when you sign in).
+System tray and Windows startup: `LanLink.exe` runs silently in the system tray with no terminal window. Click its tray icon to open the browser page, show the pairing QR code, open the `received` and `send` folders, launch `scrcpy` screen mirroring, or toggle **Run on Windows startup**.
 
 ## Phone companion (Android, optional)
 

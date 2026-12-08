@@ -3,7 +3,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, OnceLock};
 
-use crate::App;
+use crate::{qr_svg, App};
 
 const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
@@ -26,9 +26,7 @@ const MF_SEPARATOR: u32 = 0x0000_0800;
 const TPM_BOTTOMALIGN: u32 = 0x0020;
 const TPM_RIGHTBUTTON: u32 = 0x0002;
 
-const SW_HIDE: i32 = 0;
 const SW_SHOWNORMAL: i32 = 1;
-const SW_SHOW: i32 = 5;
 const MB_OK: u32 = 0x0000_0000;
 const MB_ICONINFORMATION: u32 = 0x0000_0040;
 const IDI_APPLICATION: usize = 32512;
@@ -43,10 +41,10 @@ const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "LanLink";
 
 const CMD_OPEN_UI: usize = 1001;
-const CMD_OPEN_RECEIVED: usize = 1002;
-const CMD_OPEN_SEND: usize = 1003;
-const CMD_MIRROR: usize = 1004;
-const CMD_TOGGLE_CONSOLE: usize = 1005;
+const CMD_SHOW_QR: usize = 1002;
+const CMD_OPEN_RECEIVED: usize = 1003;
+const CMD_OPEN_SEND: usize = 1004;
+const CMD_MIRROR: usize = 1005;
 const CMD_STARTUP: usize = 1006;
 const CMD_QUIT: usize = 1007;
 
@@ -118,7 +116,6 @@ struct NotifyIconDataW {
 
 #[link(name = "kernel32")]
 extern "system" {
-    fn GetConsoleWindow() -> *mut c_void;
     fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
 }
 
@@ -146,14 +143,12 @@ extern "system" {
     fn DispatchMessageW(msg: *const Msg) -> isize;
     fn GetCursorPos(point: *mut Point) -> i32;
     fn GetMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32) -> i32;
-    fn IsWindowVisible(hwnd: *mut c_void) -> i32;
     fn LoadIconW(instance: *mut c_void, icon_name: *const u16) -> *mut c_void;
     fn MessageBoxW(hwnd: *mut c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
     fn PostMessageW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> i32;
     fn PostQuitMessage(exit_code: i32);
     fn RegisterClassW(wnd_class: *const WndClassW) -> u16;
     fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
-    fn ShowWindow(hwnd: *mut c_void, cmd_show: i32) -> i32;
     fn TrackPopupMenu(
         menu: *mut c_void,
         flags: u32,
@@ -261,7 +256,7 @@ fn open_shell(target: &str) {
     }
 }
 
-fn show_info(title: &str, body: &str) {
+pub fn show_info(title: &str, body: &str) {
     let t = wide(title);
     let b = wide(body);
     // SAFETY: valid nul-terminated UTF-16 strings passed to MessageBoxW.
@@ -272,27 +267,6 @@ fn show_info(title: &str, body: &str) {
             t.as_ptr(),
             MB_OK | MB_ICONINFORMATION,
         );
-    }
-}
-
-fn console_visible() -> bool {
-    // SAFETY: GetConsoleWindow returns null or a valid HWND for this process.
-    unsafe {
-        let hwnd = GetConsoleWindow();
-        !hwnd.is_null() && IsWindowVisible(hwnd) != 0
-    }
-}
-
-fn set_console_visible(show: bool) {
-    // SAFETY: GetConsoleWindow returns null or a valid HWND for this process.
-    unsafe {
-        let hwnd = GetConsoleWindow();
-        if !hwnd.is_null() {
-            ShowWindow(hwnd, if show { SW_SHOW } else { SW_HIDE });
-            if show {
-                SetForegroundWindow(hwnd);
-            }
-        }
     }
 }
 
@@ -337,7 +311,7 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
         }
         let res = if enable {
             let exe = std::env::current_exe()?;
-            let cmd = wide(&format!("\"{}\" --tray", exe.display()));
+            let cmd = wide(&format!("\"{}\"", exe.display()));
             let byte_len = std::mem::size_of_val(cmd.as_slice()) as u32;
             RegSetValueExW(
                 key,
@@ -356,6 +330,28 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
         } else {
             Err(std::io::Error::from_raw_os_error(res))
         }
+    }
+}
+
+fn open_pair_qr(state: &TrayState) {
+    let svg = qr_svg(&state.url);
+    let html = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>LanLink Pairing</title>\
+        <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:480px;margin:48px auto;\
+        padding:0 20px;text-align:center;color:#111}}code{{background:#f2f2f7;\
+        padding:4px 8px;border-radius:6px;word-break:break-all;display:inline-block}}</style>\
+        <h2>Scan with your phone</h2>{svg}<p><a href=\"{0}\"><code>{0}</code></a></p>\
+        <p>Token: <code>{1}</code></p><p>Received: <code>{2}</code><br>Send: <code>{3}</code></p>",
+        state.url,
+        state.app.token,
+        state.app.inbox.display(),
+        state.app.outbox.display(),
+    );
+    let file = state.app.data_dir.join("pair.html");
+    if std::fs::write(&file, html).is_ok() {
+        open_shell(&file.to_string_lossy());
+    } else {
+        open_shell(&state.url);
     }
 }
 
@@ -379,14 +375,10 @@ fn show_menu(hwnd: *mut c_void) {
         } else {
             MF_STRING
         };
-        let console_label = if console_visible() {
-            "Hide console (QR)"
-        } else {
-            "Show console (QR)"
-        };
 
         let items = [
             (MF_STRING, CMD_OPEN_UI, "Open LanLink in browser"),
+            (MF_STRING, CMD_SHOW_QR, "Show QR code (pair phone)"),
             (
                 MF_STRING,
                 CMD_OPEN_RECEIVED,
@@ -395,7 +387,6 @@ fn show_menu(hwnd: *mut c_void) {
             (MF_STRING, CMD_OPEN_SEND, "Open send folder (for phone)"),
             (MF_STRING, CMD_MIRROR, "Mirror phone screen (scrcpy)"),
             (MF_SEPARATOR, 0, ""),
-            (MF_STRING, CMD_TOGGLE_CONSOLE, console_label),
             (startup_flags, CMD_STARTUP, "Run on Windows startup"),
             (MF_SEPARATOR, 0, ""),
             (MF_STRING, CMD_QUIT, "Quit"),
@@ -430,10 +421,10 @@ fn handle_command(hwnd: *mut c_void, cmd: usize) {
     let Some(state) = STATE.get() else { return };
     match cmd {
         CMD_OPEN_UI => open_shell(&state.url),
+        CMD_SHOW_QR => open_pair_qr(state),
         CMD_OPEN_RECEIVED => open_shell(&state.app.inbox.to_string_lossy()),
         CMD_OPEN_SEND => open_shell(&state.app.outbox.to_string_lossy()),
         CMD_MIRROR => launch_mirror(state.app.clone()),
-        CMD_TOGGLE_CONSOLE => set_console_visible(!console_visible()),
         CMD_STARTUP => {
             if let Err(e) = set_startup_enabled(!is_startup_enabled()) {
                 let msg = format!("Could not update startup setting: {e}");
@@ -479,12 +470,9 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-pub fn spawn(app: Arc<App>, url: String, start_hidden: bool) {
+pub fn spawn(app: Arc<App>, url: String) {
     if STATE.set(TrayState { app, url }).is_err() {
         return;
-    }
-    if start_hidden {
-        set_console_visible(false);
     }
     std::thread::spawn(move || {
         // SAFETY: runs a dedicated Win32 message loop for the tray icon on one thread.

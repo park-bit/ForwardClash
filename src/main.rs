@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod clip;
 mod files;
 mod mirror;
@@ -295,6 +297,29 @@ fn print_qr(url: &str) {
     }
 }
 
+pub fn qr_svg(url: &str) -> String {
+    use std::fmt::Write;
+    let Ok(code) = qrcode::QrCode::new(url) else {
+        return String::new();
+    };
+    let w = code.width();
+    let total = w + 8;
+    let mut rects = String::new();
+    for (idx, color) in code.to_colors().into_iter().enumerate() {
+        if color == qrcode::Color::Dark {
+            let x = idx % w + 4;
+            let y = idx / w + 4;
+            let _ = write!(rects, "<rect x=\"{x}\" y=\"{y}\" width=\"1\" height=\"1\"/>");
+        }
+    }
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total} {total}\" \
+        shape-rendering=\"crispEdges\" width=\"260\" height=\"260\">\
+        <rect width=\"{total}\" height=\"{total}\" fill=\"#fff\"/>\
+        <g fill=\"#111\">{rects}</g></svg>"
+    )
+}
+
 fn port() -> u16 {
     std::env::var("LANLINK_PORT")
         .ok()
@@ -321,6 +346,15 @@ fn utf8_console() {
 fn utf8_console() {}
 
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if let Err(err) = run() {
+        #[cfg(windows)]
+        tray::show_info("LanLink", &err.to_string());
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     utf8_console();
     let port = port();
     let base = dirs::download_dir()
@@ -376,10 +410,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     println!();
 
     #[cfg(windows)]
-    {
-        let start_hidden = std::env::args().any(|a| a == "--tray");
-        tray::spawn(app.clone(), url, start_hidden);
-    }
+    tray::spawn(app.clone(), url);
 
     let workers = (0..4).map(|_| {
         let (app, server) = (app.clone(), server.clone());
@@ -398,7 +429,14 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cookie_value, query, saved_token, token_matches};
+    use super::{cookie_value, qr_svg, query, saved_token, token_matches};
+
+    #[test]
+    fn qr_svg_contains_modules() {
+        let svg = qr_svg("http://192.168.1.11:8765/#0123456789abcdef0123456789abcdef");
+        assert!(svg.starts_with("<svg "));
+        assert!(svg.contains("<rect x=\""));
+    }
 
     #[test]
     fn query_values_are_decoded() {
