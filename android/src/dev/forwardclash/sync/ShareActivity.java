@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -12,7 +12,7 @@ import java.util.ArrayList;
 
 /**
  * Receives Android Share / "Send to" intents from Gallery, Files, WhatsApp,
- * Chrome, or any app and forwards files to Downloads/LanLink/received or text
+ * Chrome, or any app and forwards files to Downloads/ForwardClash/received or text
  * to the PC clipboard via SyncService.
  */
 public class ShareActivity extends Activity {
@@ -23,7 +23,7 @@ public class ShareActivity extends Activity {
 
         Config cfg = new Config(this);
         if (!cfg.configured()) {
-            Toast.makeText(this, "Set up LanLink Sync first", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Set up ForwardClash first", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, SetupActivity.class));
             finishQuietly();
             return;
@@ -42,7 +42,7 @@ public class ShareActivity extends Activity {
                     .setAction(SyncService.ACTION_SHARE_URIS)
                     .putParcelableArrayListExtra(SyncService.EXTRA_URIS, uris)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            ClipData clip = ClipData.newRawUri("LanLink share", uris.get(0));
+            ClipData clip = ClipData.newRawUri("ForwardClash share", uris.get(0));
             for (int i = 1; i < uris.size(); i++) {
                 clip.addItem(new ClipData.Item(uris.get(i)));
             }

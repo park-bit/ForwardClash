@@ -50,9 +50,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/lanlink.exe dist/LanLink.exe
-          Compress-Archive -Path dist/LanLink.exe -DestinationPath dist/LanLink-windows-x64.zip -Force
-          $lines = foreach ($file in 'dist/LanLink.exe', 'dist/LanLink-windows-x64.zip') {
+          Copy-Item target/release/forwardclash.exe dist/ForwardClash.exe
+          Compress-Archive -Path dist/ForwardClash.exe -DestinationPath dist/ForwardClash-windows-x64.zip -Force
+          $lines = foreach ($file in 'dist/ForwardClash.exe', 'dist/ForwardClash-windows-x64.zip') {
             $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
             "$hash  $(Split-Path $file -Leaf)"
           }
@@ -61,10 +61,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
-          name: LanLink-windows-x64
+          name: ForwardClash-windows-x64
           path: |
-            dist/LanLink.exe
-            dist/LanLink-windows-x64.zip
+            dist/ForwardClash.exe
+            dist/ForwardClash-windows-x64.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -89,8 +89,8 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v5
         with:
-          name: LanLinkSync-android
-          path: android/build/LanLinkSync.apk
+          name: ForwardClashSync-android
+          path: android/build/ForwardClashSync.apk
           if-no-files-found: error
 
   release:
@@ -104,13 +104,13 @@ jobs:
       - name: Download Windows build
         uses: actions/download-artifact@v5
         with:
-          name: LanLink-windows-x64
+          name: ForwardClash-windows-x64
           path: dist
 
       - name: Download Android build
         uses: actions/download-artifact@v5
         with:
-          name: LanLinkSync-android
+          name: ForwardClashSync-android
           path: dist
 
       - name: Combined checksums
@@ -126,8 +126,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/LanLink.exe
-            dist/LanLink-windows-x64.zip
-            dist/LanLinkSync.apk
+            dist/ForwardClash.exe
+            dist/ForwardClash-windows-x64.zip
+            dist/ForwardClashSync.apk
             dist/SHA256SUMS.txt
           generate_release_notes: true

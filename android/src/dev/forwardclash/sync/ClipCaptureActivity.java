@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.app.Activity;
 import android.content.ClipboardManager;

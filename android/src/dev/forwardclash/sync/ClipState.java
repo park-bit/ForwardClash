@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.content.ClipData;
 import android.content.ClipDescription;
@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 
 /** Shared clipboard state and upload helpers used across service, bridge, and capture helper. */
 final class ClipState {
-    private static final String TAG = "LanLinkClip";
+    private static final String TAG = "ForwardClashClip";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
     /** Text this app wrote to the phone clipboard, so its own event is ignored. */

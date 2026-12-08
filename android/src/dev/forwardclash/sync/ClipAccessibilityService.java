@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ClipboardManager;
@@ -19,7 +19,7 @@ import java.util.Locale;
  * this service briefly launches ClipCaptureActivity to read and push it.
  */
 public class ClipAccessibilityService extends AccessibilityService {
-    private static final String TAG = "LanLinkClip";
+    private static final String TAG = "ForwardClashClip";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ClipboardManager.OnPrimaryClipChangedListener listener = this::onClipChanged;

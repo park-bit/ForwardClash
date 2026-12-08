@@ -251,11 +251,22 @@ fn saved_token(text: &str) -> Option<String> {
 }
 
 fn load_token() -> std::io::Result<(String, PathBuf, PathBuf)> {
-    let dir = dirs::config_dir()
-        .unwrap_or_else(|| ".".into())
-        .join("lanlink");
+    let cfg_root = dirs::config_dir().unwrap_or_else(|| ".".into());
+    let dir = cfg_root.join("forwardclash");
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("token");
+    if !file.exists() {
+        let legacy = cfg_root.join("lanlink");
+        if let Some(token) = std::fs::read_to_string(legacy.join("token"))
+            .ok()
+            .and_then(|t| saved_token(&t))
+        {
+            let _ = std::fs::write(&file, token.as_bytes());
+        }
+        if let Ok(ip) = std::fs::read_to_string(legacy.join("phone_ip")) {
+            let _ = std::fs::write(dir.join("phone_ip"), ip);
+        }
+    }
 
     if let Some(token) = std::fs::read_to_string(&file)
         .ok()
@@ -324,7 +335,8 @@ pub fn qr_svg(url: &str) -> String {
 }
 
 fn port() -> u16 {
-    std::env::var("LANLINK_PORT")
+    std::env::var("FORWARDCLASH_PORT")
+        .or_else(|_| std::env::var("LANLINK_PORT"))
         .ok()
         .and_then(|p| p.trim().parse().ok())
         .filter(|p| *p > 0)
@@ -351,7 +363,7 @@ fn utf8_console() {}
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if let Err(err) = run() {
         #[cfg(windows)]
-        tray::show_info("LanLink", &err.to_string());
+        tray::show_info("ForwardClash", &err.to_string());
         return Err(err);
     }
     Ok(())
@@ -363,7 +375,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let base = dirs::download_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| ".".into())
-        .join("LanLink");
+        .join("ForwardClash");
     let (token, token_file, data_dir) = load_token()?;
     let saved_ip = std::fs::read_to_string(data_dir.join("phone_ip"))
         .ok()
@@ -390,7 +402,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let server = Arc::new(Server::http(("0.0.0.0", port)).map_err(|e| {
         std::io::Error::other(format!(
-            "cannot open port {port}: {e}. Is LanLink already running?"
+            "cannot open port {port}: {e}. Is ForwardClash already running?"
         ))
     })?);
     let ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
@@ -398,7 +410,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let url = format!("http://{ip}:{port}/#{pairing_token}");
 
     println!(
-        "\nLanLink {} - phone <-> PC over Wi-Fi\n",
+        "\nForwardClash {} - phone <-> PC over Wi-Fi\n",
         env!("CARGO_PKG_VERSION")
     );
     print_qr(&url);

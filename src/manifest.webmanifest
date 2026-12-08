@@ -1,6 +1,6 @@
 {
-  "name": "LanLink",
-  "short_name": "LanLink",
+  "name": "ForwardClash",
+  "short_name": "ForwardClash",
   "description": "Phone and PC over your local Wi-Fi: clipboard, files, processes and screen mirroring.",
   "start_url": "/",
   "scope": "/",

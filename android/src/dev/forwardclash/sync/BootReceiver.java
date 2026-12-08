@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

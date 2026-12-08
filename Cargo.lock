@@ -211,6 +211,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "forwardclash"
+version = "0.3.0"
+dependencies = [
+ "arboard",
+ "dirs",
+ "getrandom",
+ "percent-encoding",
+ "png 0.17.16",
+ "qrcode",
+ "serde_json",
+ "sysinfo",
+ "tiny_http",
+]
+
+[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -267,21 +282,6 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
-
-[[package]]
-name = "lanlink"
-version = "0.3.0"
-dependencies = [
- "arboard",
- "dirs",
- "getrandom",
- "percent-encoding",
- "png 0.17.16",
- "qrcode",
- "serde_json",
- "sysinfo",
- "tiny_http",
-]
 
 [[package]]
 name = "libc"

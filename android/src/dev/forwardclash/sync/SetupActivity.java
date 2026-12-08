@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -78,13 +78,13 @@ public class SetupActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("LanLink Sync");
+        title.setText("ForwardClash");
         title.setTextSize(26);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         root.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("Runs in the background: phone ↔ PC clipboard, files from the PC, "
+        intro.setText("Runs in the background: phone â†” PC clipboard, files from the PC, "
                 + "and new camera photos/videos. Set it up once; nothing else to open.");
         intro.setTextSize(15);
         intro.setPadding(0, dp(8), 0, dp(18));
@@ -95,7 +95,7 @@ public class SetupActivity extends Activity {
         tokenField = field(root, "Pairing token (32 hex)", "from the PC console", InputType.TYPE_CLASS_TEXT);
 
         clipToggle = check(root, "Clipboard both ways");
-        fileToggle = check(root, "Save new PC files to Download/LanLink");
+        fileToggle = check(root, "Save new PC files to Download/ForwardClash");
         mediaToggle = check(root, "Upload new camera photos/videos to the PC");
 
         Button save = new Button(this);
@@ -141,12 +141,12 @@ public class SetupActivity extends Activity {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             String text = testField.getText().toString();
             try {
-                cm.setPrimaryClip(ClipData.newPlainText("LanLink test", text));
-                android.util.Log.w("LanLinkSetup", "test clip set: " + text.length() + " chars");
+                cm.setPrimaryClip(ClipData.newPlainText("ForwardClash test", text));
+                android.util.Log.w("ForwardClashSetup", "test clip set: " + text.length() + " chars");
             } catch (Exception e) {
-                android.util.Log.e("LanLinkSetup", "test clip failed", e);
+                android.util.Log.e("ForwardClashSetup", "test clip failed", e);
             }
-            Toast.makeText(this, "Copied — the bridge should send it", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Copied â€” the bridge should send it", Toast.LENGTH_SHORT).show();
             refreshStatus();
         });
         root.addView(setTest);
@@ -203,8 +203,8 @@ public class SetupActivity extends Activity {
         PowerManager pm = getSystemService(PowerManager.class);
         boolean battery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         String text = "Service: " + (SyncService.running ? "running" : "stopped")
-                + "\nClipboard bridge: " + (bridge ? "on" : "OFF — tap the button above")
-                + "\nBattery: " + (battery ? "unrestricted" : "may be limited — tap the button above")
+                + "\nClipboard bridge: " + (bridge ? "on" : "OFF â€” tap the button above")
+                + "\nBattery: " + (battery ? "unrestricted" : "may be limited â€” tap the button above")
                 + "\n\n" + SyncService.status;
         statusView.setText(text);
 
@@ -214,10 +214,10 @@ public class SetupActivity extends Activity {
                 ? clip.getItemAt(0).coerceToText(this) : "";
         String preview = value == null ? "" : value.toString().replace('\n', ' ');
         if (preview.length() > 300) {
-            preview = preview.substring(0, 300) + "…";
+            preview = preview.substring(0, 300) + "â€¦";
         }
         clipboardView.setText("Phone clipboard right now:\n" + preview);
-        android.util.Log.w("LanLinkSetup", "status readback: " + preview.length() + " chars, service=" + SyncService.running);
+        android.util.Log.w("ForwardClashSetup", "status readback: " + preview.length() + " chars, service=" + SyncService.running);
     }
 
     private boolean isBridgeEnabled() {
@@ -285,7 +285,7 @@ public class SetupActivity extends Activity {
             startSync();
         }
         refreshStatus();
-        Toast.makeText(this, start ? "Saved — syncing in the background" : "Saved", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, start ? "Saved â€” syncing in the background" : "Saved", Toast.LENGTH_SHORT).show();
     }
 
     private void startSync() {
@@ -300,7 +300,7 @@ public class SetupActivity extends Activity {
     // --------------------------------------------------------------- settings
 
     private void openAccessibilitySettings() {
-        Toast.makeText(this, "Find LanLink Sync in the list and turn it on", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Find ForwardClash in the list and turn it on", Toast.LENGTH_LONG).show();
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Exception ignored) {

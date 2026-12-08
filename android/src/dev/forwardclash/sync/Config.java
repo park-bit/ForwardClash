@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -10,7 +10,7 @@ import java.util.Set;
 /** Small wrapper around SharedPreferences: PC address, token and sync switches. */
 final class Config {
     static final int DEFAULT_PORT = 8765;
-    private static final String PREFS = "lanlink";
+    private static final String PREFS = "forwardclash";
 
     private final SharedPreferences prefs;
 

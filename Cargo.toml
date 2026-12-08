@@ -1,5 +1,5 @@
 [package]
-name = "lanlink"
+name = "forwardclash"
 version = "0.3.0"
 edition = "2021"
 description = "Phone and PC over your local Wi-Fi: clipboard, files, processes and screen mirroring"

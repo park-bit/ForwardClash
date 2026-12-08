@@ -3,7 +3,7 @@ param(
     [string]$Device = ""
 )
 
-# Builds the LanLink Sync companion APK with the Android SDK directly
+# Builds the ForwardClash Sync companion APK with the Android SDK directly
 # (aapt2 + javac + d8 + zipalign + apksigner), so no Gradle is required.
 
 $ErrorActionPreference = 'Stop'
@@ -37,7 +37,7 @@ $classes = Join-Path $out 'classes'
 $dex = Join-Path $out 'dex'
 $unsigned = Join-Path $out 'app-unsigned.apk'
 $aligned = Join-Path $out 'app-aligned.apk'
-$final = Join-Path $out 'LanLinkSync.apk'
+$final = Join-Path $out 'ForwardClashSync.apk'
 
 Write-Host "SDK      : $sdk"
 Write-Host "Tools    : $($buildTools.Name)"

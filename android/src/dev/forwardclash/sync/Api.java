@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.net.Uri;
 
@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.json.JSONObject;
 
-/** The few HTTP calls the companion app needs against the LanLink PC server. */
+/** The few HTTP calls the companion app needs against the ForwardClash PC server. */
 final class Api {
     private static final int TIMEOUT = 8000;
 

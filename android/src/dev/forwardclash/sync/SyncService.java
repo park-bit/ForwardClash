@@ -1,4 +1,4 @@
-package dev.lanlink.sync;
+package dev.forwardclash.sync;
 
 import android.app.AlarmManager;
 import android.app.Notification;
@@ -50,14 +50,14 @@ import java.util.concurrent.Executors;
  * foreground service so it survives leaving the app.
  */
 public class SyncService extends Service {
-    static final String TAG = "LanLinkSync";
+    static final String TAG = "ForwardClashSync";
     static final String CHANNEL = "sync";
     static final int NOTIF_ID = 1001;
-    static final String ACTION_SEND = "dev.lanlink.sync.SEND";
-    static final String ACTION_STOP = "dev.lanlink.sync.STOP";
-    static final String ACTION_START = "dev.lanlink.sync.START";
-    static final String ACTION_SHARE_URIS = "dev.lanlink.sync.SHARE_URIS";
-    static final String ACTION_SHARE_TEXT = "dev.lanlink.sync.SHARE_TEXT";
+    static final String ACTION_SEND = "dev.forwardclash.sync.SEND";
+    static final String ACTION_STOP = "dev.forwardclash.sync.STOP";
+    static final String ACTION_START = "dev.forwardclash.sync.START";
+    static final String ACTION_SHARE_URIS = "dev.forwardclash.sync.SHARE_URIS";
+    static final String ACTION_SHARE_TEXT = "dev.forwardclash.sync.SHARE_TEXT";
     static final String EXTRA_URIS = "uris";
     static final int PAUSED_ID = 1002;
 
@@ -106,7 +106,7 @@ public class SyncService extends Service {
         startForeground(NOTIF_ID, buildNotification(status), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
 
         if (ACTION_SEND.equals(action)) {
-            new Thread(this::sendCurrentClipboard, "lanlink-send").start();
+            new Thread(this::sendCurrentClipboard, "forwardclash-send").start();
         } else if (ACTION_SHARE_URIS.equals(action)) {
             @SuppressWarnings("deprecation")
             ArrayList<Uri> uris = intent.getParcelableArrayListExtra(EXTRA_URIS);
@@ -123,7 +123,7 @@ public class SyncService extends Service {
         if (!running) {
             running = true;
             alive = true;
-            worker = new Thread(this::loop, "lanlink-loop");
+            worker = new Thread(this::loop, "forwardclash-loop");
             worker.start();
         }
         return START_STICKY;
@@ -176,7 +176,7 @@ public class SyncService extends Service {
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification paused = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(R.drawable.ic_notify)
-                    .setContentTitle("LanLink Sync paused")
+                    .setContentTitle("ForwardClash paused")
                     .setContentText("Tap Resume to keep clipboard and files in sync")
                     .setContentIntent(resume)
                     .setAutoCancel(true)
@@ -213,14 +213,14 @@ public class SyncService extends Service {
                 if (cfg.camera()) {
                     changed |= uploadMedia();
                 }
-                String count = transferred > 0 ? " · " + transferred + " files" : "";
-                publish("In sync · " + clock() + count, hadError && !changed);
+                String count = transferred > 0 ? " Â· " + transferred + " files" : "";
+                publish("In sync Â· " + clock() + count, hadError && !changed);
                 hadError = false;
             } catch (Exception e) {
                 ok = false;
                 hadError = true;
                 Log.w(TAG, "sync failed: " + e.getMessage());
-                publish("PC unreachable — retrying", false);
+                publish("PC unreachable â€” retrying", false);
             }
             sleep(ok ? 2000 : 6000);
         }
@@ -244,7 +244,7 @@ public class SyncService extends Service {
             ClipState.lastPushedImageKey = "";
             ClipState.lastSelfWriteAt = SystemClock.elapsedRealtime();
             try {
-                clipboard.setPrimaryClip(ClipData.newPlainText("LanLink", text));
+                clipboard.setPrimaryClip(ClipData.newPlainText("ForwardClash", text));
                 Log.w(TAG, "applied " + text.length() + " chars from PC");
                 note("Clipboard from PC: " + preview(text));
             } catch (Exception e) {
@@ -271,7 +271,7 @@ public class SyncService extends Service {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, "clip-" + key + ".png");
         values.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/LanLink");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ForwardClash");
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
         if (uri == null) {
@@ -293,12 +293,12 @@ public class SyncService extends Service {
         ClipState.lastAppliedImageUri = uri.toString();
         ClipState.lastSelfWriteAt = SystemClock.elapsedRealtime();
         try {
-            clipboard.setPrimaryClip(ClipData.newUri(getContentResolver(), "LanLink", uri));
+            clipboard.setPrimaryClip(ClipData.newUri(getContentResolver(), "ForwardClash", uri));
         } catch (Exception e) {
             Log.w(TAG, "clipboard image write blocked", e);
         }
         transferred++;
-        publish("Picture from the PC saved to Pictures/LanLink", true);
+        publish("Picture from the PC saved to Pictures/ForwardClash", true);
     }
 
     private void sendCurrentClipboard() {
@@ -371,7 +371,7 @@ public class SyncService extends Service {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/LanLink");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/ForwardClash");
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) {
@@ -472,7 +472,7 @@ public class SyncService extends Service {
             try {
                 String name = resolveName(uri, getContentResolver().getType(uri));
                 lastName = name;
-                publish("Sending " + name + "…", true);
+                publish("Sending " + name + "â€¦", true);
                 if (uploadOne(uri)) {
                     transferred++;
                     sent++;
@@ -601,7 +601,7 @@ public class SyncService extends Service {
         Icon icon = Icon.createWithResource(this, R.drawable.ic_notify);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("LanLink Sync")
+                .setContentTitle("ForwardClash")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -636,7 +636,7 @@ public class SyncService extends Service {
 
     static String preview(String text) {
         String flat = text.replace('\n', ' ').replace('\r', ' ').trim();
-        return flat.length() > 40 ? flat.substring(0, 40) + "…" : flat;
+        return flat.length() > 40 ? flat.substring(0, 40) + "â€¦" : flat;
     }
 
     private static String clock() {

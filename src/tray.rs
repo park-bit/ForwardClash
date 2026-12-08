@@ -1,14 +1,21 @@
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::{qr_svg, App};
+
+const ICON_PNG: &[u8] = include_bytes!("icon.png");
 
 const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_COMMAND: u32 = 0x0111;
 const WM_DESTROY: u32 = 0x0002;
+const WM_CLOSE: u32 = 0x0010;
+const WM_SETFONT: u32 = 0x0030;
+const WM_SETICON: u32 = 0x0080;
+const WM_CTLCOLORSTATIC: u32 = 0x0138;
 const WM_NULL: u32 = 0x0000;
 const WM_LBUTTONUP: isize = 0x0202;
 const WM_LBUTTONDBLCLK: isize = 0x0203;
@@ -26,10 +33,36 @@ const MF_SEPARATOR: u32 = 0x0000_0800;
 const TPM_BOTTOMALIGN: u32 = 0x0020;
 const TPM_RIGHTBUTTON: u32 = 0x0002;
 
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_VISIBLE: u32 = 0x1000_0000;
+const WS_TABSTOP: u32 = 0x0001_0000;
+const WS_OVERLAPPED: u32 = 0x0000_0000;
+const WS_CAPTION: u32 = 0x00C0_0000;
+const WS_SYSMENU: u32 = 0x0008_0000;
+const BS_PUSHBUTTON: u32 = 0x0000_0000;
+const BS_AUTOCHECKBOX: u32 = 0x0000_0003;
+const SS_LEFT: u32 = 0x0000_0000;
+
+const BM_SETCHECK: u32 = 0x00F1;
+const BST_UNCHECKED: usize = 0;
+const BST_CHECKED: usize = 1;
+
+const SW_HIDE: i32 = 0;
 const SW_SHOWNORMAL: i32 = 1;
+const SWP_NOZORDER: u32 = 0x0004;
+const SPI_GETWORKAREA: u32 = 0x0030;
+const COLOR_WINDOW: i32 = 5;
+const TRANSPARENT: i32 = 1;
+const FW_NORMAL: i32 = 400;
+const FW_SEMIBOLD: i32 = 600;
+const DEFAULT_CHARSET: u32 = 1;
+const CLEARTYPE_QUALITY: u32 = 5;
 const MB_OK: u32 = 0x0000_0000;
 const MB_ICONINFORMATION: u32 = 0x0000_0040;
 const IDI_APPLICATION: usize = 32512;
+const ICON_SMALL: usize = 0;
+const ICON_BIG: usize = 1;
+const IDCANCEL: usize = 2;
 
 const HKEY_CURRENT_USER: isize = -2_147_483_647;
 const KEY_READ: u32 = 0x0002_0019;
@@ -38,15 +71,18 @@ const REG_SZ: u32 = 1;
 const ERROR_SUCCESS: i32 = 0;
 
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "LanLink";
+const RUN_VALUE: &str = "ForwardClash";
+const LEGACY_RUN_VALUE: &str = "LanLink";
 
+const IDC_STATUS: usize = 1000;
 const CMD_OPEN_UI: usize = 1001;
 const CMD_SHOW_QR: usize = 1002;
 const CMD_OPEN_RECEIVED: usize = 1003;
 const CMD_OPEN_SEND: usize = 1004;
 const CMD_MIRROR: usize = 1005;
 const CMD_STARTUP: usize = 1006;
-const CMD_QUIT: usize = 1007;
+const CMD_HIDE: usize = 1007;
+const CMD_QUIT: usize = 1008;
 
 struct TrayState {
     app: Arc<App>,
@@ -54,6 +90,12 @@ struct TrayState {
 }
 
 static STATE: OnceLock<TrayState> = OnceLock::new();
+static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+static PANEL_HWND: AtomicIsize = AtomicIsize::new(0);
+static PANEL_W: AtomicIsize = AtomicIsize::new(336);
+static PANEL_H: AtomicIsize = AtomicIsize::new(410);
+static TITLE_FONT: AtomicIsize = AtomicIsize::new(0);
+static BODY_FONT: AtomicIsize = AtomicIsize::new(0);
 
 #[repr(C)]
 struct Guid {
@@ -67,6 +109,14 @@ struct Guid {
 struct Point {
     x: i32,
     y: i32,
+}
+
+#[repr(C)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
 }
 
 #[repr(C)]
@@ -119,9 +169,39 @@ extern "system" {
     fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
 }
 
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateFontW(
+        height: i32,
+        width: i32,
+        escapement: i32,
+        orientation: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strike_out: u32,
+        char_set: u32,
+        out_precision: u32,
+        clip_precision: u32,
+        quality: u32,
+        pitch_and_family: u32,
+        face_name: *const u16,
+    ) -> *mut c_void;
+    fn SetBkMode(hdc: *mut c_void, mode: i32) -> i32;
+}
+
 #[link(name = "user32")]
 extern "system" {
     fn AppendMenuW(menu: *mut c_void, flags: u32, new_item_id: usize, new_item: *const u16) -> i32;
+    fn CreateIconFromResourceEx(
+        presbits: *const u8,
+        res_size: u32,
+        icon: i32,
+        ver: u32,
+        cx_desired: i32,
+        cy_desired: i32,
+        flags: u32,
+    ) -> *mut c_void;
     fn CreatePopupMenu() -> *mut c_void;
     fn CreateWindowExW(
         ex_style: u32,
@@ -142,13 +222,36 @@ extern "system" {
     fn DestroyWindow(hwnd: *mut c_void) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
     fn GetCursorPos(point: *mut Point) -> i32;
+    fn GetDlgItem(dlg: *mut c_void, id: i32) -> *mut c_void;
+    fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
     fn GetMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32) -> i32;
+    fn GetSysColorBrush(index: i32) -> *mut c_void;
+    fn IsDialogMessageW(dlg: *mut c_void, msg: *const Msg) -> i32;
+    fn IsWindowVisible(hwnd: *mut c_void) -> i32;
     fn LoadIconW(instance: *mut c_void, icon_name: *const u16) -> *mut c_void;
     fn MessageBoxW(hwnd: *mut c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
     fn PostMessageW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> i32;
     fn PostQuitMessage(exit_code: i32);
     fn RegisterClassW(wnd_class: *const WndClassW) -> u16;
+    fn SendMessageW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> isize;
     fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+    fn SetWindowPos(
+        hwnd: *mut c_void,
+        insert_after: *mut c_void,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
+    fn SetWindowTextW(hwnd: *mut c_void, text: *const u16) -> i32;
+    fn ShowWindow(hwnd: *mut c_void, cmd_show: i32) -> i32;
+    fn SystemParametersInfoW(
+        ui_action: u32,
+        ui_param: u32,
+        pv_param: *mut Rect,
+        f_win_ini: u32,
+    ) -> i32;
     fn TrackPopupMenu(
         menu: *mut c_void,
         flags: u32,
@@ -213,9 +316,29 @@ fn fill_tip(buf: &mut [u16; 128], text: &str) {
     }
 }
 
+fn load_app_icon(size: i32) -> *mut c_void {
+    // SAFETY: ICON_PNG is embedded valid PNG data; CreateIconFromResourceEx accepts PNG frames.
+    unsafe {
+        let icon = CreateIconFromResourceEx(
+            ICON_PNG.as_ptr(),
+            ICON_PNG.len() as u32,
+            1,
+            0x0003_0000,
+            size,
+            size,
+            0,
+        );
+        if icon.is_null() {
+            LoadIconW(null_mut(), IDI_APPLICATION as *const u16)
+        } else {
+            icon
+        }
+    }
+}
+
 fn notify_icon(hwnd: *mut c_void, h_icon: *mut c_void) -> NotifyIconDataW {
     let mut tip = [0u16; 128];
-    fill_tip(&mut tip, "LanLink");
+    fill_tip(&mut tip, "ForwardClash");
     NotifyIconDataW {
         cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
         h_wnd: hwnd,
@@ -296,6 +419,7 @@ pub fn is_startup_enabled() -> bool {
 pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
     let subkey = wide(RUN_SUBKEY);
     let name = wide(RUN_VALUE);
+    let legacy = wide(LEGACY_RUN_VALUE);
     let mut key: isize = 0;
     // SAFETY: Win32 registry write/delete under HKCU with valid pointers and closed handle.
     unsafe {
@@ -309,6 +433,7 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
         if open_err != ERROR_SUCCESS {
             return Err(std::io::Error::from_raw_os_error(open_err));
         }
+        let _ = RegDeleteValueW(key, legacy.as_ptr());
         let res = if enable {
             let exe = std::env::current_exe()?;
             let cmd = wide(&format!("\"{}\"", exe.display()));
@@ -336,7 +461,7 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
 fn open_pair_qr(state: &TrayState) {
     let svg = qr_svg(&state.url);
     let html = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>LanLink Pairing</title>\
+        "<!doctype html><meta charset=\"utf-8\"><title>ForwardClash Pairing</title>\
         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:480px;margin:48px auto;\
         padding:0 20px;text-align:center;color:#111}}code{{background:#f2f2f7;\
         padding:4px 8px;border-radius:6px;word-break:break-all;display:inline-block}}</style>\
@@ -358,7 +483,7 @@ fn open_pair_qr(state: &TrayState) {
 fn launch_mirror(app: Arc<App>) {
     std::thread::spawn(move || {
         if let Err(msg) = crate::mirror::launch_auto(app.last_phone_ip().as_deref()) {
-            show_info("LanLink Mirror", &msg);
+            show_info("ForwardClash Mirror", &msg);
         }
     });
 }
@@ -377,7 +502,7 @@ fn show_menu(hwnd: *mut c_void) {
         };
 
         let items = [
-            (MF_STRING, CMD_OPEN_UI, "Open LanLink in browser"),
+            (MF_STRING, CMD_OPEN_UI, "Open ForwardClash in browser"),
             (MF_STRING, CMD_SHOW_QR, "Show QR code (pair phone)"),
             (
                 MF_STRING,
@@ -417,27 +542,383 @@ fn show_menu(hwnd: *mut c_void) {
     }
 }
 
-fn handle_command(hwnd: *mut c_void, cmd: usize) {
+fn scale(dpi: i32, px: i32) -> i32 {
+    (px * dpi) / 96
+}
+
+fn make_font(dpi: i32, px: i32, weight: i32) -> *mut c_void {
+    let face = wide("Segoe UI");
+    // SAFETY: valid font parameters and static string pointer.
+    unsafe {
+        CreateFontW(
+            -scale(dpi, px),
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            0,
+            0,
+            CLEARTYPE_QUALITY,
+            0,
+            face.as_ptr(),
+        )
+    }
+}
+
+fn add_control(
+    parent: *mut c_void,
+    h_instance: *mut c_void,
+    class: &str,
+    text: &str,
+    style: u32,
+    id: usize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    font: *mut c_void,
+) {
+    let cls = wide(class);
+    let txt = wide(text);
+    // SAFETY: creates a child control on the parent window and assigns a valid font handle.
+    unsafe {
+        let ctrl = CreateWindowExW(
+            0,
+            cls.as_ptr(),
+            txt.as_ptr(),
+            WS_CHILD | WS_VISIBLE | style,
+            x,
+            y,
+            w,
+            h,
+            parent,
+            id as *mut c_void,
+            h_instance,
+            null_mut(),
+        );
+        if !ctrl.is_null() && !font.is_null() {
+            SendMessageW(ctrl, WM_SETFONT, font as usize, 1);
+        }
+    }
+}
+
+fn build_panel(
+    h_instance: *mut c_void,
+    h_icon_big: *mut c_void,
+    h_icon_small: *mut c_void,
+) -> *mut c_void {
+    let class_name = wide("ForwardClashPanelClass");
+    // SAFETY: registers panel window class and creates its controls on the tray thread.
+    unsafe {
+        let wc = WndClassW {
+            style: 0,
+            lpfn_wnd_proc: panel_proc,
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance,
+            h_icon: h_icon_big,
+            h_cursor: null_mut(),
+            hbr_background: (COLOR_WINDOW + 1) as *mut c_void,
+            lpsz_menu_name: null(),
+            lpsz_class_name: class_name.as_ptr(),
+        };
+        RegisterClassW(&wc);
+
+        let title = wide("ForwardClash");
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+            0,
+            0,
+            340,
+            390,
+            null_mut(),
+            null_mut(),
+            h_instance,
+            null_mut(),
+        );
+        if hwnd.is_null() {
+            return null_mut();
+        }
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_icon_big as isize);
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_icon_small as isize);
+
+        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+        let title_font = make_font(dpi, 18, FW_SEMIBOLD);
+        let body_font = make_font(dpi, 14, FW_NORMAL);
+        TITLE_FONT.store(title_font as isize, Ordering::Relaxed);
+        BODY_FONT.store(body_font as isize, Ordering::Relaxed);
+
+        let pad = scale(dpi, 16);
+        let cw = scale(dpi, 288);
+        let mut y = scale(dpi, 14);
+
+        add_control(
+            hwnd,
+            h_instance,
+            "STATIC",
+            "ForwardClash",
+            SS_LEFT,
+            999,
+            pad,
+            y,
+            cw,
+            scale(dpi, 24),
+            title_font,
+        );
+        y += scale(dpi, 28);
+
+        add_control(
+            hwnd,
+            h_instance,
+            "STATIC",
+            "Ready",
+            SS_LEFT,
+            IDC_STATUS,
+            pad,
+            y,
+            cw,
+            scale(dpi, 36),
+            body_font,
+        );
+        y += scale(dpi, 42);
+
+        let btn_h = scale(dpi, 32);
+        let gap = scale(dpi, 8);
+        let buttons = [
+            (CMD_OPEN_UI, "Open in browser"),
+            (CMD_SHOW_QR, "Show pairing QR code"),
+            (CMD_OPEN_RECEIVED, "Open received folder"),
+            (CMD_OPEN_SEND, "Open send folder"),
+            (CMD_MIRROR, "Mirror phone screen"),
+        ];
+        for (id, label) in buttons {
+            add_control(
+                hwnd,
+                h_instance,
+                "BUTTON",
+                label,
+                BS_PUSHBUTTON | WS_TABSTOP,
+                id,
+                pad,
+                y,
+                cw,
+                btn_h,
+                body_font,
+            );
+            y += btn_h + gap;
+        }
+
+        y += scale(dpi, 4);
+        add_control(
+            hwnd,
+            h_instance,
+            "BUTTON",
+            "Run on Windows startup",
+            BS_AUTOCHECKBOX | WS_TABSTOP,
+            CMD_STARTUP,
+            pad,
+            y,
+            cw,
+            scale(dpi, 24),
+            body_font,
+        );
+        y += scale(dpi, 32);
+
+        let half = (cw - gap) / 2;
+        add_control(
+            hwnd,
+            h_instance,
+            "BUTTON",
+            "Hide",
+            BS_PUSHBUTTON | WS_TABSTOP,
+            CMD_HIDE,
+            pad,
+            y,
+            half,
+            btn_h,
+            body_font,
+        );
+        add_control(
+            hwnd,
+            h_instance,
+            "BUTTON",
+            "Quit",
+            BS_PUSHBUTTON | WS_TABSTOP,
+            CMD_QUIT,
+            pad + half + gap,
+            y,
+            half,
+            btn_h,
+            body_font,
+        );
+        y += btn_h + pad;
+
+        // Account for caption and border so client controls fit cleanly.
+        let win_w = scale(dpi, 336);
+        let win_h = y + scale(dpi, 42);
+        PANEL_W.store(win_w as isize, Ordering::Relaxed);
+        PANEL_H.store(win_h as isize, Ordering::Relaxed);
+        SetWindowPos(hwnd, null_mut(), 0, 0, win_w, win_h, SWP_NOZORDER);
+        hwnd
+    }
+}
+
+fn hide_panel() {
+    let hwnd = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+    if !hwnd.is_null() {
+        // SAFETY: valid panel HWND on the tray thread.
+        unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+fn refresh_panel(hwnd: *mut c_void) {
+    let Some(state) = STATE.get() else { return };
+    let base_url = state.url.split('#').next().unwrap_or(&state.url);
+    let phone = state
+        .app
+        .last_phone_ip()
+        .unwrap_or_else(|| "waiting for phone".into());
+    let status = format!("Server: {base_url}\nPhone: {phone}");
+    let status_w = wide(&status);
+    let checked = if is_startup_enabled() {
+        BST_CHECKED
+    } else {
+        BST_UNCHECKED
+    };
+    // SAFETY: valid child control IDs on panel HWND on the tray thread.
+    unsafe {
+        let label = GetDlgItem(hwnd, IDC_STATUS as i32);
+        if !label.is_null() {
+            SetWindowTextW(label, status_w.as_ptr());
+        }
+        let chk = GetDlgItem(hwnd, CMD_STARTUP as i32);
+        if !chk.is_null() {
+            SendMessageW(chk, BM_SETCHECK, checked, 0);
+        }
+    }
+}
+
+fn toggle_panel() {
+    let hwnd = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+    if hwnd.is_null() {
+        return;
+    }
+    // SAFETY: Win32 window visibility and work-area positioning on the tray thread.
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 {
+            ShowWindow(hwnd, SW_HIDE);
+            return;
+        }
+        refresh_panel(hwnd);
+        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+        let win_w = PANEL_W.load(Ordering::Relaxed) as i32;
+        let win_h = PANEL_H.load(Ordering::Relaxed) as i32;
+        let mut area = Rect {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 720,
+        };
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area, 0);
+        let margin = scale(dpi, 12);
+        let x = (area.right - win_w - margin).max(area.left);
+        let y = (area.bottom - win_h - margin).max(area.top);
+        SetWindowPos(hwnd, null_mut(), x, y, win_w, win_h, SWP_NOZORDER);
+        ShowWindow(hwnd, SW_SHOWNORMAL);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+fn handle_command(cmd: usize, from_panel: bool) {
     let Some(state) = STATE.get() else { return };
     match cmd {
-        CMD_OPEN_UI => open_shell(&state.url),
-        CMD_SHOW_QR => open_pair_qr(state),
-        CMD_OPEN_RECEIVED => open_shell(&state.app.inbox.to_string_lossy()),
-        CMD_OPEN_SEND => open_shell(&state.app.outbox.to_string_lossy()),
-        CMD_MIRROR => launch_mirror(state.app.clone()),
+        CMD_OPEN_UI => {
+            if from_panel {
+                hide_panel();
+            }
+            open_shell(&state.url);
+        }
+        CMD_SHOW_QR => {
+            if from_panel {
+                hide_panel();
+            }
+            open_pair_qr(state);
+        }
+        CMD_OPEN_RECEIVED => {
+            if from_panel {
+                hide_panel();
+            }
+            open_shell(&state.app.inbox.to_string_lossy());
+        }
+        CMD_OPEN_SEND => {
+            if from_panel {
+                hide_panel();
+            }
+            open_shell(&state.app.outbox.to_string_lossy());
+        }
+        CMD_MIRROR => {
+            if from_panel {
+                hide_panel();
+            }
+            launch_mirror(state.app.clone());
+        }
         CMD_STARTUP => {
             if let Err(e) = set_startup_enabled(!is_startup_enabled()) {
                 let msg = format!("Could not update startup setting: {e}");
-                show_info("LanLink Startup", &msg);
+                show_info("ForwardClash Startup", &msg);
+            }
+            let panel = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+            if !panel.is_null() {
+                refresh_panel(panel);
             }
         }
+        CMD_HIDE | IDCANCEL => hide_panel(),
         CMD_QUIT => {
-            // SAFETY: destroys the tray window on its owning thread to exit the loop.
+            let panel = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
+            let tray = TRAY_HWND.load(Ordering::Relaxed) as *mut c_void;
+            // SAFETY: destroys tray and panel windows on their owning thread to exit cleanly.
             unsafe {
-                DestroyWindow(hwnd);
+                if !panel.is_null() {
+                    DestroyWindow(panel);
+                }
+                if !tray.is_null() {
+                    DestroyWindow(tray);
+                }
             }
         }
         _ => {}
+    }
+}
+
+unsafe extern "system" fn panel_proc(
+    hwnd: *mut c_void,
+    msg: u32,
+    w_param: usize,
+    l_param: isize,
+) -> isize {
+    match msg {
+        WM_CLOSE => {
+            ShowWindow(hwnd, SW_HIDE);
+            0
+        }
+        WM_CTLCOLORSTATIC => {
+            SetBkMode(w_param as *mut c_void, TRANSPARENT);
+            GetSysColorBrush(COLOR_WINDOW) as isize
+        }
+        WM_COMMAND => {
+            handle_command(w_param & 0xffff, true);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, w_param, l_param),
     }
 }
 
@@ -449,17 +930,20 @@ unsafe extern "system" fn wnd_proc(
 ) -> isize {
     match msg {
         WM_TRAY => {
-            if l_param == WM_RBUTTONUP || l_param == WM_LBUTTONUP {
+            if l_param == WM_LBUTTONUP {
+                toggle_panel();
+            } else if l_param == WM_RBUTTONUP {
                 show_menu(hwnd);
             } else if l_param == WM_LBUTTONDBLCLK {
                 if let Some(state) = STATE.get() {
+                    hide_panel();
                     open_shell(&state.url);
                 }
             }
             0
         }
         WM_COMMAND => {
-            handle_command(hwnd, w_param & 0xffff);
+            handle_command(w_param & 0xffff, false);
             0
         }
         WM_DESTROY => {
@@ -475,25 +959,27 @@ pub fn spawn(app: Arc<App>, url: String) {
         return;
     }
     std::thread::spawn(move || {
-        // SAFETY: runs a dedicated Win32 message loop for the tray icon on one thread.
+        // SAFETY: runs a dedicated Win32 message loop for the tray icon and panel on one thread.
         unsafe {
             let h_instance = GetModuleHandleW(null());
-            let class_name = wide("LanLinkTrayClass");
-            let h_icon = LoadIconW(null_mut(), IDI_APPLICATION as *const u16);
+            let h_icon_small = load_app_icon(16);
+            let h_icon_big = load_app_icon(32);
+
+            let class_name = wide("ForwardClashTrayClass");
             let wc = WndClassW {
                 style: 0,
                 lpfn_wnd_proc: wnd_proc,
                 cb_cls_extra: 0,
                 cb_wnd_extra: 0,
                 h_instance,
-                h_icon,
+                h_icon: h_icon_small,
                 h_cursor: null_mut(),
                 hbr_background: null_mut(),
                 lpsz_menu_name: null(),
                 lpsz_class_name: class_name.as_ptr(),
             };
             RegisterClassW(&wc);
-            let title = wide("LanLink");
+            let title = wide("ForwardClash");
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -511,7 +997,11 @@ pub fn spawn(app: Arc<App>, url: String) {
             if hwnd.is_null() {
                 return;
             }
-            let nid = notify_icon(hwnd, h_icon);
+            TRAY_HWND.store(hwnd as isize, Ordering::Relaxed);
+            let panel = build_panel(h_instance, h_icon_big, h_icon_small);
+            PANEL_HWND.store(panel as isize, Ordering::Relaxed);
+
+            let nid = notify_icon(hwnd, h_icon_small);
             Shell_NotifyIconW(NIM_ADD, &nid);
 
             let mut msg = Msg {
@@ -523,6 +1013,9 @@ pub fn spawn(app: Arc<App>, url: String) {
                 pt: Point { x: 0, y: 0 },
             };
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                if !panel.is_null() && IsDialogMessageW(panel, &msg) != 0 {
+                    continue;
+                }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

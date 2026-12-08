@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn free_path_numbers_collisions() {
-        let dir = std::env::temp_dir().join(format!("lanlink-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("forwardclash-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("video.mp4"), b"x").unwrap();
