@@ -15,6 +15,7 @@ const WM_DESTROY: u32 = 0x0002;
 const WM_CLOSE: u32 = 0x0010;
 const WM_SETFONT: u32 = 0x0030;
 const WM_SETICON: u32 = 0x0080;
+const WM_DRAWITEM: u32 = 0x002B;
 const WM_CTLCOLORSTATIC: u32 = 0x0138;
 const WM_NULL: u32 = 0x0000;
 const WM_LBUTTONUP: isize = 0x0202;
@@ -39,20 +40,22 @@ const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_OVERLAPPED: u32 = 0x0000_0000;
 const WS_CAPTION: u32 = 0x00C0_0000;
 const WS_SYSMENU: u32 = 0x0008_0000;
-const BS_PUSHBUTTON: u32 = 0x0000_0000;
-const BS_AUTOCHECKBOX: u32 = 0x0000_0003;
+const BS_OWNERDRAW: u32 = 0x0000_000B;
 const SS_LEFT: u32 = 0x0000_0000;
+const ODS_SELECTED: u32 = 0x0001;
+const ODS_FOCUS: u32 = 0x0010;
 
-const BM_SETCHECK: u32 = 0x00F1;
-const BST_UNCHECKED: usize = 0;
-const BST_CHECKED: usize = 1;
+const DT_LEFT: u32 = 0x0000_0000;
+const DT_CENTER: u32 = 0x0000_0001;
+const DT_VCENTER: u32 = 0x0000_0004;
+const DT_SINGLELINE: u32 = 0x0000_0020;
 
 const SW_HIDE: i32 = 0;
 const SW_SHOWNORMAL: i32 = 1;
 const SWP_NOZORDER: u32 = 0x0004;
 const SPI_GETWORKAREA: u32 = 0x0030;
-const COLOR_WINDOW: i32 = 5;
 const TRANSPARENT: i32 = 1;
+const PS_SOLID: i32 = 0;
 const FW_NORMAL: i32 = 400;
 const FW_SEMIBOLD: i32 = 600;
 const DEFAULT_CHARSET: u32 = 1;
@@ -64,6 +67,25 @@ const ICON_SMALL: usize = 0;
 const ICON_BIG: usize = 1;
 const IDCANCEL: usize = 2;
 
+const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWCP_ROUNDSMALL: u32 = 3;
+
+const CLR_BG: u32 = 0x0010_0D0B;
+const CLR_BTN: u32 = 0x0022_1A16;
+const CLR_BTN_DOWN: u32 = 0x0030_241F;
+const CLR_BORDER: u32 = 0x0036_2B26;
+const CLR_ACCENT: u32 = 0x00EB_6325;
+const CLR_ACCENT_DOWN: u32 = 0x00D8_4E1D;
+const CLR_ACCENT_BORDER: u32 = 0x00F6_823B;
+const CLR_QUIT: u32 = 0x0015_131D;
+const CLR_QUIT_DOWN: u32 = 0x001A_172D;
+const CLR_QUIT_BORDER: u32 = 0x002B_265C;
+const CLR_QUIT_TEXT: u32 = 0x0071_71F8;
+const CLR_FG: u32 = 0x00F5_F3F1;
+const CLR_MUTED: u32 = 0x00A6_958C;
+const CLR_WHITE: u32 = 0x00FF_FFFF;
+
 const HKEY_CURRENT_USER: isize = -2_147_483_647;
 const KEY_READ: u32 = 0x0002_0019;
 const KEY_SET_VALUE: u32 = 0x0000_0002;
@@ -74,6 +96,7 @@ const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "ForwardClash";
 const LEGACY_RUN_VALUE: &str = "LanLink";
 
+const IDC_TITLE: usize = 999;
 const IDC_STATUS: usize = 1000;
 const CMD_OPEN_UI: usize = 1001;
 const CMD_SHOW_QR: usize = 1002;
@@ -93,9 +116,8 @@ static STATE: OnceLock<TrayState> = OnceLock::new();
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static PANEL_HWND: AtomicIsize = AtomicIsize::new(0);
 static PANEL_W: AtomicIsize = AtomicIsize::new(336);
-static PANEL_H: AtomicIsize = AtomicIsize::new(410);
-static TITLE_FONT: AtomicIsize = AtomicIsize::new(0);
-static BODY_FONT: AtomicIsize = AtomicIsize::new(0);
+static PANEL_H: AtomicIsize = AtomicIsize::new(416);
+static BG_BRUSH: AtomicIsize = AtomicIsize::new(0);
 
 #[repr(C)]
 struct Guid {
@@ -117,6 +139,19 @@ struct Rect {
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+#[repr(C)]
+struct DrawItemStruct {
+    ctl_type: u32,
+    ctl_id: u32,
+    item_id: u32,
+    item_action: u32,
+    item_state: u32,
+    hwnd_item: *mut c_void,
+    hdc: *mut c_void,
+    rc_item: Rect,
+    item_data: usize,
 }
 
 #[repr(C)]
@@ -169,6 +204,16 @@ extern "system" {
     fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
 }
 
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut c_void,
+        attribute: u32,
+        value: *const c_void,
+        size: u32,
+    ) -> i32;
+}
+
 #[link(name = "gdi32")]
 extern "system" {
     fn CreateFontW(
@@ -187,7 +232,23 @@ extern "system" {
         pitch_and_family: u32,
         face_name: *const u16,
     ) -> *mut c_void;
+    fn CreatePen(style: i32, width: i32, color: u32) -> *mut c_void;
+    fn CreateSolidBrush(color: u32) -> *mut c_void;
+    fn DeleteObject(object: *mut c_void) -> i32;
+    fn LineTo(hdc: *mut c_void, x: i32, y: i32) -> i32;
+    fn MoveToEx(hdc: *mut c_void, x: i32, y: i32, prev: *mut Point) -> i32;
+    fn RoundRect(
+        hdc: *mut c_void,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        width: i32,
+        height: i32,
+    ) -> i32;
+    fn SelectObject(hdc: *mut c_void, object: *mut c_void) -> *mut c_void;
     fn SetBkMode(hdc: *mut c_void, mode: i32) -> i32;
+    fn SetTextColor(hdc: *mut c_void, color: u32) -> u32;
 }
 
 #[link(name = "user32")]
@@ -221,11 +282,20 @@ extern "system" {
     fn DestroyMenu(menu: *mut c_void) -> i32;
     fn DestroyWindow(hwnd: *mut c_void) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
+    fn DrawTextW(
+        hdc: *mut c_void,
+        text: *const u16,
+        count: i32,
+        rect: *mut Rect,
+        format: u32,
+    ) -> i32;
+    fn FillRect(hdc: *mut c_void, rect: *const Rect, brush: *mut c_void) -> i32;
     fn GetCursorPos(point: *mut Point) -> i32;
+    fn GetDlgCtrlID(hwnd: *mut c_void) -> i32;
     fn GetDlgItem(dlg: *mut c_void, id: i32) -> *mut c_void;
     fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
     fn GetMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32) -> i32;
-    fn GetSysColorBrush(index: i32) -> *mut c_void;
+    fn InvalidateRect(hwnd: *mut c_void, rect: *const Rect, erase: i32) -> i32;
     fn IsDialogMessageW(dlg: *mut c_void, msg: *const Msg) -> i32;
     fn IsWindowVisible(hwnd: *mut c_void) -> i32;
     fn LoadIconW(instance: *mut c_void, icon_name: *const u16) -> *mut c_void;
@@ -462,11 +532,16 @@ fn open_pair_qr(state: &TrayState) {
     let svg = qr_svg(&state.url);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>ForwardClash Pairing</title>\
-        <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:480px;margin:48px auto;\
-        padding:0 20px;text-align:center;color:#111}}code{{background:#f2f2f7;\
-        padding:4px 8px;border-radius:6px;word-break:break-all;display:inline-block}}</style>\
-        <h2>Scan with your phone</h2>{svg}<p><a href=\"{0}\"><code>{0}</code></a></p>\
-        <p>Token: <code>{1}</code></p><p>Received: <code>{2}</code><br>Send: <code>{3}</code></p>",
+        <style>body{{font:15px/1.5 system-ui,sans-serif;background:#0b0d10;color:#f1f3f5;\
+        margin:0;padding:40px 20px;display:grid;place-items:center}}\
+        .box{{max-width:460px;width:100%;background:#13161c;border:1px solid #262b36;\
+        border-radius:8px;padding:24px;text-align:center}}\
+        h2{{margin:0 0 14px;font-size:18px}}svg{{border-radius:6px}}\
+        code{{background:#161a22;border:1px solid #262b36;padding:4px 8px;border-radius:6px;\
+        word-break:break-all;display:inline-block;color:#f1f3f5}}a{{color:#60a5fa}}</style>\
+        <div class=\"box\"><h2>Scan with your phone</h2>{svg}\
+        <p><a href=\"{0}\"><code>{0}</code></a></p><p>Token: <code>{1}</code></p>\
+        <p>Received: <code>{2}</code><br>Send: <code>{3}</code></p></div>",
         state.url,
         state.app.token,
         state.app.inbox.display(),
@@ -569,6 +644,20 @@ fn make_font(dpi: i32, px: i32, weight: i32) -> *mut c_void {
     }
 }
 
+fn button_label(id: usize) -> &'static str {
+    match id {
+        CMD_OPEN_UI => "Open in browser",
+        CMD_SHOW_QR => "Show pairing QR code",
+        CMD_OPEN_RECEIVED => "Open received folder",
+        CMD_OPEN_SEND => "Open send folder",
+        CMD_MIRROR => "Mirror phone screen",
+        CMD_STARTUP => "Run on Windows startup",
+        CMD_HIDE => "Hide",
+        CMD_QUIT => "Quit",
+        _ => "",
+    }
+}
+
 struct ControlSpec<'a> {
     class: &'a str,
     text: &'a str,
@@ -612,8 +701,10 @@ fn build_panel(
     h_icon_small: *mut c_void,
 ) -> *mut c_void {
     let class_name = wide("ForwardClashPanelClass");
-    // SAFETY: registers panel window class and creates its controls on the tray thread.
+    // SAFETY: registers dark panel window class and creates owner-drawn rounded-square controls.
     unsafe {
+        let bg = CreateSolidBrush(CLR_BG);
+        BG_BRUSH.store(bg as isize, Ordering::Relaxed);
         let wc = WndClassW {
             style: 0,
             lpfn_wnd_proc: panel_proc,
@@ -622,7 +713,7 @@ fn build_panel(
             h_instance,
             h_icon: h_icon_big,
             h_cursor: null_mut(),
-            hbr_background: (COLOR_WINDOW + 1) as *mut c_void,
+            hbr_background: bg,
             lpsz_menu_name: null(),
             lpsz_class_name: class_name.as_ptr(),
         };
@@ -637,7 +728,7 @@ fn build_panel(
             0,
             0,
             340,
-            390,
+            416,
             null_mut(),
             null_mut(),
             h_instance,
@@ -646,14 +737,26 @@ fn build_panel(
         if hwnd.is_null() {
             return null_mut();
         }
+        let dark: i32 = 1;
+        let corner: u32 = DWMWCP_ROUNDSMALL;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark).cast::<c_void>(),
+            std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const corner).cast::<c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        );
         SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_icon_big as isize);
         SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_icon_small as isize);
 
         let dpi = GetDpiForWindow(hwnd).max(96) as i32;
         let title_font = make_font(dpi, 18, FW_SEMIBOLD);
         let body_font = make_font(dpi, 14, FW_NORMAL);
-        TITLE_FONT.store(title_font as isize, Ordering::Relaxed);
-        BODY_FONT.store(body_font as isize, Ordering::Relaxed);
 
         let pad = scale(dpi, 16);
         let cw = scale(dpi, 288);
@@ -666,7 +769,7 @@ fn build_panel(
                 class: "STATIC",
                 text: "ForwardClash",
                 style: SS_LEFT,
-                id: 999,
+                id: IDC_TITLE,
                 x: pad,
                 y,
                 w: cw,
@@ -693,23 +796,23 @@ fn build_panel(
         );
         y += scale(dpi, 42);
 
-        let btn_h = scale(dpi, 32);
+        let btn_h = scale(dpi, 34);
         let gap = scale(dpi, 8);
         let buttons = [
-            (CMD_OPEN_UI, "Open in browser"),
-            (CMD_SHOW_QR, "Show pairing QR code"),
-            (CMD_OPEN_RECEIVED, "Open received folder"),
-            (CMD_OPEN_SEND, "Open send folder"),
-            (CMD_MIRROR, "Mirror phone screen"),
+            CMD_OPEN_UI,
+            CMD_SHOW_QR,
+            CMD_OPEN_RECEIVED,
+            CMD_OPEN_SEND,
+            CMD_MIRROR,
         ];
-        for (id, label) in buttons {
+        for id in buttons {
             add_control(
                 hwnd,
                 h_instance,
                 ControlSpec {
                     class: "BUTTON",
-                    text: label,
-                    style: BS_PUSHBUTTON | WS_TABSTOP,
+                    text: button_label(id),
+                    style: BS_OWNERDRAW | WS_TABSTOP,
                     id,
                     x: pad,
                     y,
@@ -721,23 +824,23 @@ fn build_panel(
             y += btn_h + gap;
         }
 
-        y += scale(dpi, 4);
+        y += scale(dpi, 2);
         add_control(
             hwnd,
             h_instance,
             ControlSpec {
                 class: "BUTTON",
-                text: "Run on Windows startup",
-                style: BS_AUTOCHECKBOX | WS_TABSTOP,
+                text: button_label(CMD_STARTUP),
+                style: BS_OWNERDRAW | WS_TABSTOP,
                 id: CMD_STARTUP,
                 x: pad,
                 y,
                 w: cw,
-                h: scale(dpi, 24),
+                h: scale(dpi, 28),
                 font: body_font,
             },
         );
-        y += scale(dpi, 32);
+        y += scale(dpi, 34);
 
         let half = (cw - gap) / 2;
         add_control(
@@ -745,8 +848,8 @@ fn build_panel(
             h_instance,
             ControlSpec {
                 class: "BUTTON",
-                text: "Hide",
-                style: BS_PUSHBUTTON | WS_TABSTOP,
+                text: button_label(CMD_HIDE),
+                style: BS_OWNERDRAW | WS_TABSTOP,
                 id: CMD_HIDE,
                 x: pad,
                 y,
@@ -760,8 +863,8 @@ fn build_panel(
             h_instance,
             ControlSpec {
                 class: "BUTTON",
-                text: "Quit",
-                style: BS_PUSHBUTTON | WS_TABSTOP,
+                text: button_label(CMD_QUIT),
+                style: BS_OWNERDRAW | WS_TABSTOP,
                 id: CMD_QUIT,
                 x: pad + half + gap,
                 y,
@@ -772,7 +875,6 @@ fn build_panel(
         );
         y += btn_h + pad;
 
-        // Account for caption and border so client controls fit cleanly.
         let win_w = scale(dpi, 336);
         let win_h = y + scale(dpi, 42);
         PANEL_W.store(win_w as isize, Ordering::Relaxed);
@@ -780,6 +882,105 @@ fn build_panel(
         SetWindowPos(hwnd, null_mut(), 0, 0, win_w, win_h, SWP_NOZORDER);
         hwnd
     }
+}
+
+unsafe fn draw_item(dis: &DrawItemStruct) {
+    let id = dis.ctl_id as usize;
+    let hdc = dis.hdc;
+    let mut rc = Rect {
+        left: dis.rc_item.left,
+        top: dis.rc_item.top,
+        right: dis.rc_item.right,
+        bottom: dis.rc_item.bottom,
+    };
+    let bg = BG_BRUSH.load(Ordering::Relaxed) as *mut c_void;
+    FillRect(hdc, &rc, bg);
+    SetBkMode(hdc, TRANSPARENT);
+
+    let dpi = GetDpiForWindow(dis.hwnd_item).max(96) as i32;
+    let pressed = (dis.item_state & ODS_SELECTED) != 0;
+    let focused = (dis.item_state & ODS_FOCUS) != 0;
+
+    if id == CMD_STARTUP {
+        let box_sz = scale(dpi, 16);
+        let box_x = rc.left + scale(dpi, 2);
+        let box_y = rc.top + (rc.bottom - rc.top - box_sz) / 2;
+        let checked = is_startup_enabled();
+        let box_fill = CreateSolidBrush(if checked { CLR_ACCENT } else { CLR_BTN });
+        let box_border = CreatePen(
+            PS_SOLID,
+            1,
+            if checked {
+                CLR_ACCENT_BORDER
+            } else if focused {
+                CLR_FG
+            } else {
+                CLR_BORDER
+            },
+        );
+        let old_b = SelectObject(hdc, box_fill);
+        let old_p = SelectObject(hdc, box_border);
+        let r = scale(dpi, 4);
+        RoundRect(hdc, box_x, box_y, box_x + box_sz, box_y + box_sz, r, r);
+        SelectObject(hdc, old_b);
+        SelectObject(hdc, old_p);
+        DeleteObject(box_fill);
+        DeleteObject(box_border);
+
+        if checked {
+            let tick = CreatePen(PS_SOLID, scale(dpi, 2).max(2), CLR_WHITE);
+            let prev = SelectObject(hdc, tick);
+            MoveToEx(hdc, box_x + scale(dpi, 4), box_y + scale(dpi, 8), null_mut());
+            LineTo(hdc, box_x + scale(dpi, 7), box_y + scale(dpi, 11));
+            LineTo(hdc, box_x + scale(dpi, 12), box_y + scale(dpi, 5));
+            SelectObject(hdc, prev);
+            DeleteObject(tick);
+        }
+
+        let mut txt_rc = Rect {
+            left: box_x + box_sz + scale(dpi, 10),
+            top: rc.top,
+            right: rc.right,
+            bottom: rc.bottom,
+        };
+        SetTextColor(hdc, CLR_FG);
+        let w = wide(button_label(id));
+        DrawTextW(hdc, w.as_ptr(), -1, &mut txt_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+
+    let (fill_c, border_c, text_c) = match id {
+        CMD_OPEN_UI => (
+            if pressed { CLR_ACCENT_DOWN } else { CLR_ACCENT },
+            CLR_ACCENT_BORDER,
+            CLR_WHITE,
+        ),
+        CMD_QUIT => (
+            if pressed { CLR_QUIT_DOWN } else { CLR_QUIT },
+            CLR_QUIT_BORDER,
+            CLR_QUIT_TEXT,
+        ),
+        _ => (
+            if pressed { CLR_BTN_DOWN } else { CLR_BTN },
+            if focused { CLR_ACCENT_BORDER } else { CLR_BORDER },
+            CLR_FG,
+        ),
+    };
+
+    let fill = CreateSolidBrush(fill_c);
+    let border = CreatePen(PS_SOLID, 1, border_c);
+    let old_b = SelectObject(hdc, fill);
+    let old_p = SelectObject(hdc, border);
+    let r = scale(dpi, 8);
+    RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, r, r);
+    SelectObject(hdc, old_b);
+    SelectObject(hdc, old_p);
+    DeleteObject(fill);
+    DeleteObject(border);
+
+    SetTextColor(hdc, text_c);
+    let w = wide(button_label(id));
+    DrawTextW(hdc, w.as_ptr(), -1, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 fn hide_panel() {
@@ -801,11 +1002,6 @@ fn refresh_panel(hwnd: *mut c_void) {
         .unwrap_or_else(|| "waiting for phone".into());
     let status = format!("Server: {base_url}\nPhone: {phone}");
     let status_w = wide(&status);
-    let checked = if is_startup_enabled() {
-        BST_CHECKED
-    } else {
-        BST_UNCHECKED
-    };
     // SAFETY: valid child control IDs on panel HWND on the tray thread.
     unsafe {
         let label = GetDlgItem(hwnd, IDC_STATUS as i32);
@@ -814,7 +1010,7 @@ fn refresh_panel(hwnd: *mut c_void) {
         }
         let chk = GetDlgItem(hwnd, CMD_STARTUP as i32);
         if !chk.is_null() {
-            SendMessageW(chk, BM_SETCHECK, checked, 0);
+            InvalidateRect(chk, null(), 1);
         }
     }
 }
@@ -831,9 +1027,9 @@ fn toggle_panel() {
             return;
         }
         refresh_panel(hwnd);
-        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
         let win_w = PANEL_W.load(Ordering::Relaxed) as i32;
         let win_h = PANEL_H.load(Ordering::Relaxed) as i32;
+        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
         let mut area = Rect {
             left: 0,
             top: 0,
@@ -923,8 +1119,18 @@ unsafe extern "system" fn panel_proc(
             0
         }
         WM_CTLCOLORSTATIC => {
-            SetBkMode(w_param as *mut c_void, TRANSPARENT);
-            GetSysColorBrush(COLOR_WINDOW) as isize
+            let hdc = w_param as *mut c_void;
+            let ctrl = l_param as *mut c_void;
+            let id = GetDlgCtrlID(ctrl) as usize;
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, if id == IDC_TITLE { CLR_FG } else { CLR_MUTED });
+            BG_BRUSH.load(Ordering::Relaxed)
+        }
+        WM_DRAWITEM => {
+            if l_param != 0 {
+                draw_item(&*(l_param as *const DrawItemStruct));
+            }
+            1
         }
         WM_COMMAND => {
             handle_command(w_param & 0xffff, true);
@@ -1039,11 +1245,13 @@ pub fn spawn(app: Arc<App>, url: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::NotifyIconDataW;
+    use super::{DrawItemStruct, NotifyIconDataW};
 
     #[test]
     fn notify_icon_data_matches_win32_layout() {
         #[cfg(target_pointer_width = "64")]
         assert_eq!(std::mem::size_of::<NotifyIconDataW>(), 976);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(std::mem::size_of::<DrawItemStruct>(), 64);
     }
 }

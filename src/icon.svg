@@ -1,15 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ForwardClash">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2563eb"/>
-      <stop offset="1" stop-color="#7c3aed"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#g)"/>
-  <g fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M136 192h240"/>
-    <path d="M336 148l44 44-44 44"/>
-    <path d="M376 320H136"/>
-    <path d="M176 276l-44 44 44 44"/>
+  <rect width="512" height="512" rx="96" fill="#2563eb"/>
+  <g fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M132 188h244"/>
+    <path d="M328 140l48 48-48 48"/>
+    <path d="M380 324H136"/>
+    <path d="M184 276l-48 48 48 48"/>
   </g>
 </svg>
