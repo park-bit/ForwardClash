@@ -153,7 +153,7 @@ fn processes(app: &App) -> Reply {
             )
         })
         .collect();
-    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.sort_by_key(|a| std::cmp::Reverse(a.0));
     list.truncate(60);
 
     let used = sys.used_memory();

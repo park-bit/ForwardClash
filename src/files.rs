@@ -149,6 +149,7 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::{free_path, safe_name};
+    use std::fs;
 
     #[test]
     fn names_cannot_escape_the_folder() {
