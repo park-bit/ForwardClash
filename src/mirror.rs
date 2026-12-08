@@ -9,19 +9,29 @@ use tiny_http::Request;
 
 use crate::{fail, ok_json, read_json, App, Reply};
 
+#[cfg(windows)]
+fn no_window(cmd: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW)
+}
+
+#[cfg(not(windows))]
+fn no_window(cmd: &mut Command) -> &mut Command {
+    cmd
+}
+
 fn port(v: &Value) -> Option<u16> {
     v.as_str()?.trim().parse().ok().filter(|p| *p > 0)
 }
 
 fn find_scrcpy() -> Option<PathBuf> {
-    if Command::new("scrcpy")
-        .arg("--version")
+    let mut cmd = Command::new("scrcpy");
+    cmd.arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
-    {
+        .stderr(Stdio::null());
+    if no_window(&mut cmd).status().is_ok() {
         return Some(PathBuf::from("scrcpy"));
     }
     #[cfg(windows)]
@@ -78,14 +88,11 @@ fn adb_program(scrcpy: &Path) -> PathBuf {
 }
 
 fn run_adb(adb: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(adb)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|_| {
-            "adb not found on PC - install scrcpy (which includes adb) and add it to PATH"
-                .to_string()
-        })?;
+    let mut cmd = Command::new(adb);
+    cmd.args(args).stdin(Stdio::null());
+    let out = no_window(&mut cmd).output().map_err(|_| {
+        "adb not found on PC - install scrcpy (which includes adb) and add it to PATH".to_string()
+    })?;
     Ok(format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -197,6 +204,21 @@ fn resolve_target(
     )
 }
 
+fn spawn_scrcpy(scrcpy: &Path, serial: &str) -> Result<(), String> {
+    let mut cmd = Command::new(scrcpy);
+    cmd.args(["-s", serial])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = no_window(&mut cmd)
+        .spawn()
+        .map_err(|_| "scrcpy not found on PC - install it and add it to PATH".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 pub fn launch_auto(preferred_ip: Option<&str>) -> Result<(), String> {
     let scrcpy = find_scrcpy().ok_or_else(|| {
         "scrcpy not found on PC.\n\nInstall it with:\n  winget install Genymobile.scrcpy"
@@ -204,15 +226,7 @@ pub fn launch_auto(preferred_ip: Option<&str>) -> Result<(), String> {
     })?;
     let adb = adb_program(&scrcpy);
     let serial = resolve_target(&adb, preferred_ip, None, None, "")?;
-    let mut child = Command::new(&scrcpy)
-        .args(["-s", &serial])
-        .stdin(Stdio::null())
-        .spawn()
-        .map_err(|_| "could not start scrcpy".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+    spawn_scrcpy(&scrcpy, &serial)
 }
 
 pub fn start(app: &App, req: &mut Request) -> Reply {
@@ -242,21 +256,9 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
     };
     app.remember_phone_ip(&ip);
 
-    match Command::new(&scrcpy)
-        .args(["-s", &serial])
-        .stdin(Stdio::null())
-        .spawn()
-    {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            ok_json(json!({ "ok": true, "serial": serial }))
-        }
-        Err(_) => fail(
-            500,
-            "scrcpy not found on PC - install it and add it to PATH",
-        ),
+    match spawn_scrcpy(&scrcpy, &serial) {
+        Ok(()) => ok_json(json!({ "ok": true, "serial": serial })),
+        Err(msg) => fail(500, &msg),
     }
 }
 
