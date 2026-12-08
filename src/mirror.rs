@@ -160,7 +160,11 @@ fn resolve_target(
         }
         return Ok(usb);
     }
-    if let Some(net) = devices.iter().find(|s| matches_ip(s, preferred_ip)).cloned() {
+    if let Some(net) = devices
+        .iter()
+        .find(|s| matches_ip(s, preferred_ip))
+        .cloned()
+    {
         return Ok(net);
     }
     if let Some(any) = devices.into_iter().next() {
@@ -249,7 +253,10 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
             });
             ok_json(json!({ "ok": true, "serial": serial }))
         }
-        Err(_) => fail(500, "scrcpy not found on PC - install it and add it to PATH"),
+        Err(_) => fail(
+            500,
+            "scrcpy not found on PC - install it and add it to PATH",
+        ),
     }
 }
 
