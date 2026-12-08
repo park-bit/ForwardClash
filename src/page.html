@@ -256,20 +256,38 @@ button:focus-visible,.btn:focus-visible,.drop:focus-visible,nav button:focus-vis
 const $ = id => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let token = '';
-try {
-  const hash = location.hash.slice(1);
-  if (hash) {
-    token = decodeURIComponent(hash);
+function adoptToken(raw) {
+  if (!raw) return false;
+  let next = raw;
+  try { next = decodeURIComponent(raw); } catch {}
+  if (!next) return false;
+  token = next;
+  try {
     localStorage.setItem('ll_token', token);
-  } else {
-    token = localStorage.getItem('ll_token') || '';
-  }
-  if (hash) history.replaceState(null, '', location.pathname + location.search);
+    document.cookie = 'll=' + token + '; Path=/; SameSite=Strict; Max-Age=31536000';
+  } catch {}
+  return true;
+}
+try {
+  if (!adoptToken(location.hash.slice(1))) token = localStorage.getItem('ll_token') || '';
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (token) document.cookie = 'll=' + token + '; Path=/; SameSite=Strict; Max-Age=31536000';
 } catch {}
 
 let tab = 'clip', locked = false, busy = false, offline = false, imageKey = '';
 let toastTimer = 0, procs = [];
+
+// Scanning the QR again while the page is open only changes the hash, so pick
+// up the fresh token and unlock without a manual reload.
+addEventListener('hashchange', () => {
+  if (!adoptToken(location.hash.slice(1))) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  locked = false;
+  offline = false;
+  $('auth').hidden = true;
+  setStatus('on', 'Connected');
+  tick();
+});
 
 function setStatus(kind, text) {
   $('status').className = 'pill ' + kind;

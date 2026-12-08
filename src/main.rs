@@ -301,6 +301,10 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut system = sysinfo::System::new();
     system.refresh_cpu_usage();
     system.refresh_memory();
+    // CPU usage is the delta between two samples. Take the second one now so
+    // the first phone poll does not report a bogus 100%.
+    std::thread::sleep(Duration::from_millis(250));
+    system.refresh_cpu_usage();
     let app = Arc::new(App {
         token,
         clipboard: Mutex::new(arboard::Clipboard::new().ok()),

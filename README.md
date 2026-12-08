@@ -21,6 +21,8 @@ If there is no release yet, open the latest [build run](https://github.com/park-
 3. Scan the QR code printed in the console with the phone camera.
 4. Use the tabs on the phone: **Clipboard**, **Files**, **PC**, **Mirror**.
 
+On the phone, tap the browser menu and choose **Add to Home Screen** to keep LanLink one tap away. Opened in a desktop browser, the drop zones accept dragged files too.
+
 Downloads and folders:
 
 | What | Where |
@@ -42,6 +44,7 @@ Use a phone on the same Wi-Fi. If you do not have a phone handy, open the printe
 - [ ] **Picture to PC:** choose a photo on the phone, then paste into Paint on the PC.
 - [ ] **Files to PC:** pick a photo and a large video on the phone. Progress runs to 100%, and both files appear in `Downloads\LanLink\received`.
 - [ ] **Files from PC:** put a file in `Downloads\LanLink\send`, tap **Refresh** on the phone, and download it.
+- [ ] **Drag and drop (desktop browser only):** drag a file onto a drop zone; it uploads the same way as tapping.
 - [ ] **PC tab:** CPU and memory update, processes are listed, and search filters them.
 - [ ] **Offline recovery:** stop `LanLink.exe` while the page is open. The pill turns **Offline**; restart the exe and it reconnects by itself (the token file is reused).
 - [ ] **Mirror (Android):** enable **Developer options → Wireless debugging**, enter its port, and tap **Start mirroring**. The first time, also enter the pairing port and 6-digit code. The scrcpy window should appear on the PC.
@@ -81,7 +84,7 @@ Every push and pull request runs formatting, Clippy, tests and a Windows release
 - Photos, videos and any files, streamed to disk (a 4 GB video does not sit in RAM).
 - Live CPU, memory and process list with search.
 - Android screen mirroring through `adb` + `scrcpy`.
-- Phone-friendly UI with dark mode, home-screen icon and a no-refresh poll every 2.5 seconds.
+- Phone-friendly UI with dark mode, keyboard-accessible drop zones, a home-screen icon and a quiet poll every 2.5 seconds.
 - Token pairing: the QR contains a 128-bit token stored in `%APPDATA%\lanlink\token`.
 - Safe file names, path-traversal rejection, request size limits and security headers.
 

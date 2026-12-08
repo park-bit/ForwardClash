@@ -36,7 +36,7 @@ pub fn get(app: &App) -> Reply {
             "kind": "image",
             "width": img.width,
             "height": img.height,
-            "key": image_key(&img)
+            "key": image_key(&img).to_string()
         })),
         Err(_) => ok_json(json!({ "kind": "empty" })),
     }
