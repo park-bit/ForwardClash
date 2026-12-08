@@ -1,6 +1,6 @@
 [package]
 name = "lanlink"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Phone and PC over your local Wi-Fi: clipboard, files, processes and screen mirroring"
 repository = "https://github.com/park-bit/ForwardClash"

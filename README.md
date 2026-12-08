@@ -8,7 +8,7 @@ Clipboard, pictures, files, process stats and Android screen mirroring, with no 
 ## Get the program (no Rust needed)
 
 1. Open [Releases](https://github.com/park-bit/ForwardClash/releases).
-2. Download `LanLink.exe` from the newest release.
+2. Download `LanLink.exe` from the newest release (and `LanLinkSync.apk` if you want background sync on Android).
 3. Double-click it. If Windows SmartScreen appears, choose **More info → Run anyway** (the exe is unsigned).
 4. When Windows Firewall asks, allow **Private networks** only.
 
@@ -33,6 +33,42 @@ Downloads and folders:
 
 Start with Windows: press `Win+R`, run `shell:startup`, and put a shortcut to `LanLink.exe` in that folder.
 
+## Phone companion (Android, optional)
+
+The browser page is enough for manual use, but a browser tab gets paused when you leave it. The companion app keeps everything in sync in the background — no app to open, no tab to keep alive.
+
+Download `LanLinkSync.apk` from [Releases](https://github.com/park-bit/ForwardClash/releases) and install it (allow installing from this source when Android asks). Then:
+
+1. Open **LanLink Sync** once and enter the PC address and the pairing token from the console.
+2. Tap **Enable clipboard bridge** and turn on **LanLink Sync** under Accessibility. Android only allows the focused app or an accessibility service to read the clipboard, so this is what makes background sync possible. It never reads screen content.
+3. Tap **Allow background (battery)** and allow it, so the sync service is not paused.
+4. Leave the persistent **LanLink Sync** notification running. The notification has **Send clipboard** and **Open page** buttons.
+
+What it syncs while closed:
+
+| Direction | What | Where it lands |
+| --- | --- | --- |
+| PC → phone | Clipboard text (applied automatically) | phone clipboard |
+| PC → phone | Clipboard pictures | `Pictures/LanLink` |
+| PC → phone | Files in the PC send folder | `Download/LanLink` |
+| phone → PC | Everything you copy on the phone (text, pictures) | PC clipboard |
+| phone → PC | New camera photos/videos | `Downloads\LanLink\received` |
+
+Notes:
+
+- The first start only uploads photos taken **after** setup, never your old gallery.
+- Android 13 clears the clipboard after about an hour and shows a small "copied" chip whenever the app writes to it. That is system behaviour, not a toast from LanLink.
+- On vivo/iQOO, also allow **Auto-start** for LanLink Sync in the phone's battery settings. On Xiaomi/OPPO, set battery usage to **Unrestricted**.
+- If you tap **Stop** in the notification, a **paused** notification keeps a **Resume** button.
+
+Build the APK yourself with the Android SDK on `PATH`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build.ps1
+# install to a connected phone:
+powershell -ExecutionPolicy Bypass -File android\build.ps1 -Install
+```
+
 ## How to test it (5 minutes)
 
 Use a phone on the same Wi-Fi. If you do not have a phone handy, open the printed URL in a browser on the PC itself (replace the LAN IP with `127.0.0.1` if needed; the token is in the URL after `#`).
@@ -48,6 +84,7 @@ Use a phone on the same Wi-Fi. If you do not have a phone handy, open the printe
 - [ ] **PC tab:** CPU and memory update, processes are listed, and search filters them.
 - [ ] **Offline recovery:** stop `LanLink.exe` while the page is open. The pill turns **Offline**; restart the exe and it reconnects by itself (the token file is reused).
 - [ ] **Mirror (Android):** enable **Developer options → Wireless debugging**, enter its port, and tap **Start mirroring**. The first time, also enter the pairing port and 6-digit code. The scrcpy window should appear on the PC.
+- [ ] **Background sync (companion app):** install `LanLinkSync.apk`, finish its three setup buttons, then close it. Copy text on the phone and confirm it reaches the PC clipboard; put a file in `Downloads\LanLink\send` and confirm it appears in the phone's `Download/LanLink`.
 
 ### Command-line checks without a phone
 
@@ -85,12 +122,14 @@ Every push and pull request runs formatting, Clippy, tests and a Windows release
 - Live CPU, memory and process list with search.
 - Android screen mirroring through `adb` + `scrcpy`.
 - Phone-friendly UI with dark mode, keyboard-accessible drop zones, a home-screen icon and a quiet poll every 2.5 seconds.
+- Optional Android companion that syncs clipboard, files and new camera media entirely in the background.
 - Token pairing: the QR contains a 128-bit token stored in `%APPDATA%\lanlink\token`.
 - Safe file names, path-traversal rejection, request size limits and security headers.
 
 ## Limits and security
 
 - **Plain HTTP.** Someone who can sniff your Wi-Fi can read the traffic and the token. Use it on a trusted home network, not a café, hotel or college network.
+- The Android companion needs the Accessibility permission to read clipboard changes in the background. It only watches the clipboard, never screen content, and the APK is signed with a self-signed debug key (sideload only, not Play Store).
 - The phone browser cannot sync the clipboard in the background. You tap to send or copy.
 - The PC must be awake; modern standby can pause the program.
 - Mirroring needs Android and `scrcpy` plus `adb` on the PC's `PATH` (`winget install Genymobile.scrcpy`).

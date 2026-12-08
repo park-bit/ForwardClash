@@ -1,0 +1,97 @@
+package dev.lanlink.sync;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Small wrapper around SharedPreferences: PC address, token and sync switches. */
+final class Config {
+    static final int DEFAULT_PORT = 8765;
+    private static final String PREFS = "lanlink";
+
+    private final SharedPreferences prefs;
+
+    Config(Context context) {
+        prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    String host() {
+        return prefs.getString("host", "").trim();
+    }
+
+    int port() {
+        return prefs.getInt("port", DEFAULT_PORT);
+    }
+
+    String token() {
+        return prefs.getString("token", "").trim();
+    }
+
+    String base() {
+        return "http://" + host() + ":" + port();
+    }
+
+    boolean configured() {
+        return !host().isEmpty() && token().length() == 32;
+    }
+
+    boolean clipboard() {
+        return prefs.getBoolean("clipboard", true);
+    }
+
+    boolean files() {
+        return prefs.getBoolean("files", true);
+    }
+
+    boolean camera() {
+        return prefs.getBoolean("camera", true);
+    }
+
+    void save(String host, int port, String token, boolean clipboard, boolean files, boolean camera) {
+        prefs.edit()
+                .putString("host", host.trim())
+                .putInt("port", port)
+                .putString("token", token.trim())
+                .putBoolean("clipboard", clipboard)
+                .putBoolean("files", files)
+                .putBoolean("camera", camera)
+                .apply();
+    }
+
+    long mediaBaseline() {
+        return prefs.getLong("mediaBaseline", 0);
+    }
+
+    void setMediaBaseline(long value) {
+        prefs.edit().putLong("mediaBaseline", value).apply();
+    }
+
+    Set<String> doneFiles() {
+        return new HashSet<>(prefs.getStringSet("doneFiles", Collections.emptySet()));
+    }
+
+    void addDoneFile(String id) {
+        remember("doneFiles", id);
+    }
+
+    Set<String> doneMedia() {
+        return new HashSet<>(prefs.getStringSet("doneMedia", Collections.emptySet()));
+    }
+
+    void addDoneMedia(String id) {
+        remember("doneMedia", id);
+    }
+
+    /** Keeps the bookkeeping set bounded so prefs never grow without limit. */
+    private void remember(String key, String id) {
+        Set<String> set = new HashSet<>(prefs.getStringSet(key, Collections.emptySet()));
+        if (set.size() >= 2000) {
+            set.clear();
+        }
+        set.add(id);
+        prefs.edit().putStringSet(key, set).apply();
+    }
+}
