@@ -143,7 +143,7 @@ impl DeviceHub {
             let now = Instant::now();
             unhide(&mut g.dismissed, clean_id, Some(ip), &clean_name, now);
             let existing = find_paired_index(&g.paired, clean_id, Some(ip), Some(&clean_name));
-            let next = if let Some(idx) = existing {
+            if let Some(idx) = existing {
                 let prev = &g.paired[idx];
                 let merged_name = prefer_name(&prev.name, &clean_name);
                 let merged_id = clean_id.map(str::to_string).or_else(|| prev.id.clone());
@@ -165,8 +165,7 @@ impl DeviceHub {
                     name: clean_name,
                 });
                 true
-            };
-            next
+            }
         };
         if changed {
             notify_if_changed(self);
