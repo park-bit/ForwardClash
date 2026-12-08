@@ -135,7 +135,9 @@ impl DeviceHub {
             return;
         }
         let clean_id = dev_id.map(str::trim).filter(|s| !s.is_empty());
-        let clean_name = dev_name.map(|n| sanitize_name(n, ip)).unwrap_or_else(|| ip.into());
+        let clean_name = dev_name
+            .map(|n| sanitize_name(n, ip))
+            .unwrap_or_else(|| ip.into());
         let changed = {
             let mut g = lock(&self.state);
             let now = Instant::now();
@@ -248,7 +250,9 @@ impl DeviceHub {
                 .find(|p| p.id == id || p.ip == ip || names_match(&p.name, &clean))
                 .map(|p| (p.ip.clone(), p.name.clone()));
             upsert_lan_peer(&mut g.lan_peers, id, &clean, ip, now);
-            before.as_ref().map(|(bip, bname)| (bip.as_str(), bname.as_str()))
+            before
+                .as_ref()
+                .map(|(bip, bname)| (bip.as_str(), bname.as_str()))
                 != Some((ip, clean.as_str()))
         };
         if changed {
@@ -297,7 +301,14 @@ fn is_dismissed(
 ) -> bool {
     dismissed.iter().any(|d| {
         now.duration_since(d.at) <= DISMISS_TTL
-            && matches_identity(d.id.as_deref(), d.ip.as_deref(), &d.name, id, ip, Some(name))
+            && matches_identity(
+                d.id.as_deref(),
+                d.ip.as_deref(),
+                &d.name,
+                id,
+                ip,
+                Some(name),
+            )
     })
 }
 
@@ -411,7 +422,9 @@ fn sanitize_name(raw: &str, fallback: &str) -> String {
 fn is_generic_name(name: &str) -> bool {
     let trimmed = name.trim();
     trimmed.is_empty()
-        || trimmed.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ':')
+        || trimmed
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == ':')
         || matches!(
             trimmed.to_ascii_lowercase().as_str(),
             "phone" | "phone browser" | "android phone" | "windows browser" | "mac browser"
@@ -534,11 +547,16 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
         if now.duration_since(peer.last_seen) > LAN_PEER_TTL {
             continue;
         }
-        if is_dismissed(&g.dismissed, Some(&peer.id), Some(&peer.ip), &peer.name, now) {
+        if is_dismissed(
+            &g.dismissed,
+            Some(&peer.id),
+            Some(&peer.ip),
+            &peer.name,
+            now,
+        ) {
             continue;
         }
-        if let Some(idx) =
-            find_view_match(&views, Some(&peer.id), Some(&peer.ip), Some(&peer.name))
+        if let Some(idx) = find_view_match(&views, Some(&peer.id), Some(&peer.ip), Some(&peer.name))
         {
             let v = &mut views[idx];
             v.device_id.get_or_insert_with(|| peer.id.clone());
@@ -595,8 +613,8 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
                 Some(ip) => format!("ip:{ip}"),
                 None => format!("adb:{}", dev.serial),
             };
-            let is_paired = find_paired_index(&g.paired, None, mdns_ip.as_deref(), Some(&dev.model))
-                .is_some();
+            let is_paired =
+                find_paired_index(&g.paired, None, mdns_ip.as_deref(), Some(&dev.model)).is_some();
             views.push(DeviceView {
                 id,
                 device_id: None,
@@ -645,12 +663,16 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
     }
 
     for entry in &g.paired {
-        if let Some(idx) =
-            find_view_match(&views, entry.id.as_deref(), Some(&entry.ip), Some(&entry.name))
-        {
+        if let Some(idx) = find_view_match(
+            &views,
+            entry.id.as_deref(),
+            Some(&entry.ip),
+            Some(&entry.name),
+        ) {
             let v = &mut views[idx];
             v.paired = true;
-            v.device_id.get_or_insert_with(|| entry.id.clone().unwrap_or_default());
+            v.device_id
+                .get_or_insert_with(|| entry.id.clone().unwrap_or_default());
             if v.device_id.as_deref() == Some("") {
                 v.device_id = None;
             }
