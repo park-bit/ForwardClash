@@ -930,7 +930,12 @@ unsafe fn draw_item(dis: &DrawItemStruct) {
         if checked {
             let tick = CreatePen(PS_SOLID, scale(dpi, 2).max(2), CLR_WHITE);
             let prev = SelectObject(hdc, tick);
-            MoveToEx(hdc, box_x + scale(dpi, 4), box_y + scale(dpi, 8), null_mut());
+            MoveToEx(
+                hdc,
+                box_x + scale(dpi, 4),
+                box_y + scale(dpi, 8),
+                null_mut(),
+            );
             LineTo(hdc, box_x + scale(dpi, 7), box_y + scale(dpi, 11));
             LineTo(hdc, box_x + scale(dpi, 12), box_y + scale(dpi, 5));
             SelectObject(hdc, prev);
@@ -945,7 +950,13 @@ unsafe fn draw_item(dis: &DrawItemStruct) {
         };
         SetTextColor(hdc, CLR_FG);
         let w = wide(button_label(id));
-        DrawTextW(hdc, w.as_ptr(), -1, &mut txt_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(
+            hdc,
+            w.as_ptr(),
+            -1,
+            &mut txt_rc,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+        );
         return;
     }
 
@@ -962,7 +973,11 @@ unsafe fn draw_item(dis: &DrawItemStruct) {
         ),
         _ => (
             if pressed { CLR_BTN_DOWN } else { CLR_BTN },
-            if focused { CLR_ACCENT_BORDER } else { CLR_BORDER },
+            if focused {
+                CLR_ACCENT_BORDER
+            } else {
+                CLR_BORDER
+            },
             CLR_FG,
         ),
     };
@@ -980,7 +995,13 @@ unsafe fn draw_item(dis: &DrawItemStruct) {
 
     SetTextColor(hdc, text_c);
     let w = wide(button_label(id));
-    DrawTextW(hdc, w.as_ptr(), -1, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(
+        hdc,
+        w.as_ptr(),
+        -1,
+        &mut rc,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
 }
 
 fn hide_panel() {
