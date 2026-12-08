@@ -309,7 +309,10 @@ pub fn qr_svg(url: &str) -> String {
         if color == qrcode::Color::Dark {
             let x = idx % w + 4;
             let y = idx / w + 4;
-            let _ = write!(rects, "<rect x=\"{x}\" y=\"{y}\" width=\"1\" height=\"1\"/>");
+            let _ = write!(
+                rects,
+                "<rect x=\"{x}\" y=\"{y}\" width=\"1\" height=\"1\"/>"
+            );
         }
     }
     format!(
