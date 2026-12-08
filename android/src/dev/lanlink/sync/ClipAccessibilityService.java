@@ -82,6 +82,7 @@ public class ClipAccessibilityService extends AccessibilityService {
             io.execute(() -> {
                 try {
                     Api.postText(cfg, value);
+                    ClipState.lastApplied = "";
                     Log.w(TAG, "sent " + value.length() + " clipboard chars");
                     SyncService.note("Clipboard sent to PC: " + SyncService.preview(value));
                 } catch (Exception e) {

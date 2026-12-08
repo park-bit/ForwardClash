@@ -63,6 +63,7 @@ public class SyncService extends Service {
     private String lastImageId = "";
     private long lastNotifyAt = 0;
     private int transferred = 0;
+    private boolean hadError = false;
 
     @Override
     public void onCreate() {
@@ -192,9 +193,11 @@ public class SyncService extends Service {
                     changed |= uploadMedia();
                 }
                 String count = transferred > 0 ? " · " + transferred + " files" : "";
-                publish("In sync · " + clock() + count, changed);
+                publish("In sync · " + clock() + count, hadError && !changed);
+                hadError = false;
             } catch (Exception e) {
                 ok = false;
+                hadError = true;
                 Log.w(TAG, "sync failed: " + e.getMessage());
                 publish("PC unreachable — retrying", false);
             }
@@ -214,6 +217,7 @@ public class SyncService extends Service {
                 return false;
             }
             ClipState.lastApplied = text;
+            ClipState.lastPushed = "";
             try {
                 clipboard.setPrimaryClip(ClipData.newPlainText("LanLink", text));
                 Log.w(TAG, "applied " + text.length() + " chars from PC");
@@ -288,6 +292,7 @@ public class SyncService extends Service {
                 String value = text.toString();
                 Api.postText(cfg, value);
                 ClipState.lastPushed = value;
+                ClipState.lastApplied = "";
                 publish("Clipboard sent to the PC", true);
             }
         } catch (Exception e) {
@@ -509,11 +514,11 @@ public class SyncService extends Service {
     }
 
     private void publish(String text, boolean force) {
-        status = text;
         long now = SystemClock.elapsedRealtime();
         if (!force && now - lastNotifyAt < 15000) {
             return;
         }
+        status = text;
         lastNotifyAt = now;
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
