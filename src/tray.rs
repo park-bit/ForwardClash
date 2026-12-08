@@ -544,6 +544,17 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
     }
 }
 
+pub fn ensure_default_startup(data_dir: &std::path::Path) {
+    let marker = data_dir.join("startup_init");
+    if marker.exists() {
+        return;
+    }
+    let _ = std::fs::write(&marker, b"1");
+    if !is_startup_enabled() {
+        let _ = set_startup_enabled(true);
+    }
+}
+
 fn open_pair_qr(state: &TrayState) {
     let svg = qr_svg(&state.url);
     let html = format!(

@@ -56,6 +56,39 @@ final class Api {
         return post(cfg, "/api/clip/image", png, "image/png");
     }
 
+    static void postMirror(Config cfg) throws IOException {
+        HttpURLConnection conn = open(cfg, "/api/mirror", "POST");
+        try {
+            byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            conn.setDoOutput(true);
+            conn.setFixedLengthStreamingMode(body.length);
+            conn.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body);
+            }
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                InputStream err = conn.getErrorStream();
+                String msg = "HTTP " + code;
+                if (err != null) {
+                    try {
+                        String raw = read(err);
+                        String parsed = new JSONObject(raw).optString("error", "");
+                        if (!parsed.isEmpty()) {
+                            msg = parsed;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                throw new IOException(msg);
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     /** Streams a file of known length to the PC's received folder. */
     static void postFile(Config cfg, String name, InputStream in, long length, String type) throws IOException {
         HttpURLConnection conn = open(cfg, "/api/upload?name=" + Uri.encode(name), "POST");

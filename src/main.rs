@@ -450,6 +450,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     #[cfg(windows)]
     {
+        tray::ensure_default_startup(&app.data_dir);
         devices::spawn(app.clone(), tray::notify_devices_changed);
         tray::spawn(app.clone(), url);
     }

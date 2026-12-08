@@ -1,14 +1,17 @@
 package dev.forwardclash.sync;
 
 import android.app.Activity;
+import android.app.StatusBarManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -193,8 +196,14 @@ public class SetupActivity extends Activity {
         Button accessibility = button(statusCard, "Enable clipboard bridge", false, dp(8));
         accessibility.setOnClickListener(v -> openAccessibilitySettings());
 
-        Button battery = button(statusCard, "Allow background (battery)", false, 0);
+        Button battery = button(statusCard, "Allow background (battery)", false, dp(8));
         battery.setOnClickListener(v -> requestBatteryExemption());
+
+        Button mirrorTile = button(statusCard, "Add Screen mirror to notification tray", false, dp(8));
+        mirrorTile.setOnClickListener(v -> requestMirrorTile());
+
+        Button notifSettings = button(statusCard, "Notification settings (hide sync notification)", false, dp(8));
+        notifSettings.setOnClickListener(v -> openNotificationSettings());
 
         LinearLayout testCard = card(root, "Test");
         testField = field(testCard, "Test text", "hello from the phone", InputType.TYPE_CLASS_TEXT);
@@ -615,10 +624,41 @@ public class SetupActivity extends Activity {
         }
     }
 
+    private void requestMirrorTile() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            StatusBarManager sbm = getSystemService(StatusBarManager.class);
+            if (sbm != null) {
+                sbm.requestAddTileService(
+                        new ComponentName(this, MirrorTileService.class),
+                        "Screen mirror",
+                        Icon.createWithResource(this, R.drawable.ic_mirror),
+                        getMainExecutor(),
+                        result -> Toast.makeText(
+                                this,
+                                result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
+                                        ? "Added Screen mirror to Quick Settings"
+                                        : "You can also add Screen mirror from Quick Settings edit",
+                                Toast.LENGTH_SHORT).show());
+                return;
+            }
+        }
+        Toast.makeText(this, "Swipe down Quick Settings, tap Edit, and drag Screen mirror up", Toast.LENGTH_LONG).show();
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+        } catch (Exception ignored) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        }
+    }
+
     private void requestNeededPermissions() {
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{
-                    "android.permission.POST_NOTIFICATIONS",
                     "android.permission.READ_MEDIA_IMAGES",
                     "android.permission.READ_MEDIA_VIDEO"}, 1);
         } else if (Build.VERSION.SDK_INT >= 29) {

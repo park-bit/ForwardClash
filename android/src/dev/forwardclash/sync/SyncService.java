@@ -20,12 +20,15 @@ import android.database.Cursor;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,9 +38,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -51,9 +52,10 @@ import java.util.concurrent.Executors;
  */
 public class SyncService extends Service {
     static final String TAG = "ForwardClashSync";
-    static final String CHANNEL = "sync";
+    static final String CHANNEL = "sync_quiet";
     static final int NOTIF_ID = 1001;
     static final String ACTION_SEND = "dev.forwardclash.sync.SEND";
+    static final String ACTION_MIRROR = "dev.forwardclash.sync.MIRROR";
     static final String ACTION_STOP = "dev.forwardclash.sync.STOP";
     static final String ACTION_START = "dev.forwardclash.sync.START";
     static final String ACTION_SHARE_URIS = "dev.forwardclash.sync.SHARE_URIS";
@@ -66,11 +68,13 @@ public class SyncService extends Service {
     private static volatile SyncService instance;
 
     private final ExecutorService uploads = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
     private Config cfg;
     private ClipboardManager clipboard;
     private Thread worker;
     private volatile boolean alive;
     private String lastImageId = "";
+    private String lastNotifiedText = "";
     private long lastNotifyAt = 0;
     private int transferred = 0;
     private boolean hadError = false;
@@ -83,10 +87,13 @@ public class SyncService extends Service {
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
+            nm.deleteNotificationChannel("sync");
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL, "Background sync", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Clipboard and file sync with your PC");
+                    CHANNEL, "Background sync", NotificationManager.IMPORTANCE_MIN);
+            channel.setDescription("Quiet background sync with your PC (safe to turn off on Android 13+)");
             channel.setShowBadge(false);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
             nm.createNotificationChannel(channel);
         }
     }
@@ -107,6 +114,8 @@ public class SyncService extends Service {
 
         if (ACTION_SEND.equals(action)) {
             new Thread(this::sendCurrentClipboard, "forwardclash-send").start();
+        } else if (ACTION_MIRROR.equals(action)) {
+            new Thread(this::triggerMirror, "forwardclash-mirror").start();
         } else if (ACTION_SHARE_URIS.equals(action)) {
             @SuppressWarnings("deprecation")
             ArrayList<Uri> uris = intent.getParcelableArrayListExtra(EXTRA_URIS);
@@ -213,14 +222,14 @@ public class SyncService extends Service {
                 if (cfg.camera()) {
                     changed |= uploadMedia();
                 }
-                String count = transferred > 0 ? " Â· " + transferred + " files" : "";
-                publish("In sync Â· " + clock() + count, hadError && !changed);
+                String count = transferred > 0 ? " (" + transferred + " files)" : "";
+                publish("Connected" + count, hadError && !changed);
                 hadError = false;
             } catch (Exception e) {
                 ok = false;
                 hadError = true;
                 Log.w(TAG, "sync failed: " + e.getMessage());
-                publish("PC unreachable â€” retrying", false);
+                publish("PC unreachable - retrying", false);
             }
             sleep(ok ? 2000 : 6000);
         }
@@ -472,7 +481,7 @@ public class SyncService extends Service {
             try {
                 String name = resolveName(uri, getContentResolver().getType(uri));
                 lastName = name;
-                publish("Sending " + name + "â€¦", true);
+                publish("Sending " + name + "...", true);
                 if (uploadOne(uri)) {
                     transferred++;
                     sent++;
@@ -580,17 +589,27 @@ public class SyncService extends Service {
 
     // -------------------------------------------------------------- notification
 
+    private void triggerMirror() {
+        if (!cfg.configured()) {
+            main.post(() -> Toast.makeText(this, "Connect to PC first", Toast.LENGTH_SHORT).show());
+            return;
+        }
+        try {
+            Api.postMirror(cfg);
+            main.post(() -> Toast.makeText(this, "Mirroring started on PC", Toast.LENGTH_SHORT).show());
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? "PC unreachable" : e.getMessage();
+            main.post(() -> Toast.makeText(this, "Mirror failed: " + msg, Toast.LENGTH_LONG).show());
+        }
+    }
+
     private Notification buildNotification(String text) {
         PendingIntent setup = PendingIntent.getActivity(this, 2,
                 new Intent(this, SetupActivity.class), PendingIntent.FLAG_IMMUTABLE);
 
-        PendingIntent open = setup;
-        if (cfg.configured()) {
-            Intent browse = new Intent(Intent.ACTION_VIEW,
-                    Uri.parse(cfg.base() + "/#" + cfg.token()));
-            open = PendingIntent.getActivity(this, 3, browse, PendingIntent.FLAG_IMMUTABLE);
-        }
-
+        PendingIntent mirror = PendingIntent.getService(this, 3,
+                new Intent(this, SyncService.class).setAction(ACTION_MIRROR),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent send = PendingIntent.getService(this, 1,
                 new Intent(this, SyncService.class).setAction(ACTION_SEND),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -598,7 +617,8 @@ public class SyncService extends Service {
                 new Intent(this, SyncService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        Icon icon = Icon.createWithResource(this, R.drawable.ic_notify);
+        Icon sendIcon = Icon.createWithResource(this, R.drawable.ic_notify);
+        Icon mirrorIcon = Icon.createWithResource(this, R.drawable.ic_mirror);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("ForwardClash")
@@ -607,18 +627,22 @@ public class SyncService extends Service {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(setup)
-                .addAction(new Notification.Action.Builder(icon, "Send clipboard", send).build())
-                .addAction(new Notification.Action.Builder(icon, "Open page", open).build())
-                .addAction(new Notification.Action.Builder(icon, "Stop", stop).build())
+                .addAction(new Notification.Action.Builder(mirrorIcon, "Mirror screen", mirror).build())
+                .addAction(new Notification.Action.Builder(sendIcon, "Send clipboard", send).build())
+                .addAction(new Notification.Action.Builder(sendIcon, "Stop", stop).build())
                 .build();
     }
 
     private void publish(String text, boolean force) {
+        status = text;
+        if (text.equals(lastNotifiedText)) {
+            return;
+        }
         long now = SystemClock.elapsedRealtime();
         if (!force && now - lastNotifyAt < 15000) {
             return;
         }
-        status = text;
+        lastNotifiedText = text;
         lastNotifyAt = now;
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
@@ -636,11 +660,7 @@ public class SyncService extends Service {
 
     static String preview(String text) {
         String flat = text.replace('\n', ' ').replace('\r', ' ').trim();
-        return flat.length() > 40 ? flat.substring(0, 40) + "â€¦" : flat;
-    }
-
-    private static String clock() {
-        return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+        return flat.length() > 40 ? flat.substring(0, 40) + "..." : flat;
     }
 
     private static void sleep(long millis) {
