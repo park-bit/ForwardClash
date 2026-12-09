@@ -40,10 +40,9 @@ pub struct App {
 
 impl App {
     pub fn remember_phone_ip(&self, ip: &str) {
-        if ip.is_empty() || ip == "127.0.0.1" || ip == "::1" {
+        if is_local_ip(ip) {
             return;
         }
-        self.devices.seed_known_ip(Some(ip));
         let mut guard = lock(&self.phone_ip);
         if guard.as_deref() == Some(ip) {
             return;
@@ -254,10 +253,14 @@ fn handle(app: &App, mut req: Request) {
                 .map(|h| h.value.as_str().to_string());
             if let Some(addr) = req.remote_addr() {
                 let ip = addr.ip().to_string();
-                app.remember_phone_ip(&ip);
-                if dev_name.is_some() || dev_id.is_some() {
-                    app.devices
-                        .record_paired_name(&ip, dev_id.as_deref(), dev_name.as_deref());
+                if !is_local_ip(&ip) {
+                    app.remember_phone_ip(&ip);
+                    if dev_name.is_some() || dev_id.is_some() {
+                        app.devices
+                            .record_paired_name(&ip, dev_id.as_deref(), dev_name.as_deref());
+                    } else {
+                        app.devices.seed_known_ip(Some(&ip));
+                    }
                 }
             }
             match (req.method().clone(), path) {
@@ -348,6 +351,14 @@ pub fn lan_ip_for(peer_ip: &str) -> Option<String> {
     (!ip.is_loopback()).then(|| ip.to_string())
 }
 
+/// Returns true when an IP belongs to a network interface on this machine.
+pub fn is_local_ip(ip: &str) -> bool {
+    ip.is_empty()
+        || ip == "127.0.0.1"
+        || ip == "::1"
+        || ip.parse::<std::net::IpAddr>().is_ok_and(|addr| UdpSocket::bind((addr, 0)).is_ok())
+}
+
 fn print_qr(url: &str) {
     if let Ok(code) = qrcode::QrCode::new(url) {
         let img = code
@@ -431,7 +442,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let saved_ip = std::fs::read_to_string(data_dir.join("phone_ip"))
         .ok()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty() && !is_local_ip(s));
     let mut system = sysinfo::System::new();
     system.refresh_cpu_usage();
     system.refresh_memory();

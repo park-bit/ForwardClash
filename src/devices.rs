@@ -113,11 +113,12 @@ pub struct DeviceHub {
 
 impl DeviceHub {
     pub fn seed_known_ip(&self, ip: Option<&str>) {
-        let Some(addr) = ip.filter(|s| !s.is_empty()) else {
+        let Some(addr) = ip.filter(|s| !crate::is_local_ip(s)) else {
             return;
         };
         let mut g = lock(&self.state);
-        if g.paired.iter().any(|e| e.ip == addr) {
+        let has_named = g.paired.iter().any(|e| e.id.is_some() || !is_generic_name(&e.name));
+        if has_named || g.paired.iter().any(|e| e.ip == addr) {
             return;
         }
         if g.paired.len() >= MAX_PAIRED {
@@ -131,7 +132,7 @@ impl DeviceHub {
     }
 
     pub fn record_paired_name(&self, ip: &str, dev_id: Option<&str>, dev_name: Option<&str>) {
-        if ip.is_empty() || ip == "127.0.0.1" || ip == "::1" {
+        if crate::is_local_ip(ip) {
             return;
         }
         let clean_id = dev_id.map(str::trim).filter(|s| !s.is_empty());
@@ -142,6 +143,9 @@ impl DeviceHub {
             let mut g = lock(&self.state);
             let now = Instant::now();
             unhide(&mut g.dismissed, clean_id, Some(ip), &clean_name, now);
+            if clean_id.is_some() || !is_generic_name(&clean_name) {
+                g.paired.retain(|e| e.id.is_some() || !is_generic_name(&e.name));
+            }
             let existing = find_paired_index(&g.paired, clean_id, Some(ip), Some(&clean_name));
             if let Some(idx) = existing {
                 let prev = &g.paired[idx];
@@ -675,6 +679,9 @@ fn build_views(g: &HubState, now: Instant) -> Vec<DeviceView> {
             if v.device_id.as_deref() == Some("") {
                 v.device_id = None;
             }
+            if v.ip.is_none() && !entry.ip.is_empty() {
+                v.ip = Some(entry.ip.clone());
+            }
             v.name = prefer_name(&v.name, &entry.name);
         } else {
             views.push(DeviceView {
@@ -792,6 +799,9 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
             }
         }
         if let Some(ip) = resolved_ip.as_deref() {
+            if target.device_id.is_some() || !is_generic_name(&target.name) {
+                g.paired.retain(|e| e.id.is_some() || !is_generic_name(&e.name));
+            }
             if let Some(idx) = find_paired_index(
                 &g.paired,
                 target.device_id.as_deref(),
@@ -1140,6 +1150,7 @@ mod tests {
     #[test]
     fn deduplicates_same_device_across_different_network_ips() {
         let hub = DeviceHub::default();
+        hub.seed_known_ip(Some("192.168.1.6"));
         hub.record_paired_name("192.168.1.6", Some("and-123"), Some("vivo I2011"));
         hub.record_lan_peer("and-123", "vivo I2011", "10.0.0.14");
         hub.record_paired_name("10.0.0.14", Some("and-123"), Some("vivo I2011"));
@@ -1151,6 +1162,19 @@ mod tests {
         assert_eq!(views[0].name, "vivo I2011");
         assert!(names_match("vivo I2011", "I2011"));
         assert!(!names_match("Pixel 8", "Pixel 8 Pro"));
+    }
+
+    #[test]
+    fn replaces_stale_ip_placeholder_when_named_device_connects_on_new_ip() {
+        let hub = DeviceHub::default();
+        hub.seed_known_ip(Some("192.168.1.6"));
+        hub.record_paired_name("192.168.1.4", Some("and-123"), Some("vivo I2011"));
+
+        let g = crate::lock(&hub.state);
+        let views = build_views(&g, Instant::now());
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].ip.as_deref(), Some("192.168.1.4"));
+        assert_eq!(views[0].name, "vivo I2011");
     }
 
     #[test]
