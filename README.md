@@ -6,11 +6,30 @@ Phone <-> PC over the same Wi-Fi. One small Windows binary runs quietly in the s
 
 Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring (`scrcpy`), with no cloud account.
 
-## Demo
+## Preview
 
-[![ForwardClash narrated 9:16 walkthrough](demos/ForwardClash-Instagram-9x16.jpg)](demos/ForwardClash-Instagram-9x16.mp4)
-
-Watch or download the 24-second walkthrough: [demos/ForwardClash-Instagram-9x16.mp4](demos/ForwardClash-Instagram-9x16.mp4)
+<table>
+  <tr>
+    <td width="50%">
+      <img src="demos/01-connect.jpg" alt="One-click connect by phone name" width="100%" /><br />
+      <sub><strong>One-click pair:</strong> click the phone name on PC without typing tokens or QR hashes.</sub>
+    </td>
+    <td width="50%">
+      <img src="demos/02-clipboard.jpg" alt="Two-way clipboard and screenshot sync" width="100%" /><br />
+      <sub><strong>Clipboard and images:</strong> two-way text and PNG screenshot sync.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="demos/03-files.jpg" alt="Quick Settings Send files" width="100%" /><br />
+      <sub><strong>Direct file stream:</strong> send photos and videos from Quick Settings or the Share sheet.</sub>
+    </td>
+    <td width="50%">
+      <img src="demos/04-mirror.jpg" alt="Wireless 60 FPS screen mirroring" width="100%" /><br />
+      <sub><strong>Wireless mirror:</strong> launch scrcpy in one tap from Android or the Windows tray.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
 

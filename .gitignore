@@ -2,6 +2,8 @@
 /dist/
 /.ci/
 /demos/*
-!/demos/ForwardClash-Instagram-9x16.mp4
-!/demos/ForwardClash-Instagram-9x16.jpg
+!/demos/01-connect.jpg
+!/demos/02-clipboard.jpg
+!/demos/03-files.jpg
+!/demos/04-mirror.jpg
 *.part
