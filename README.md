@@ -11,25 +11,37 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 <table>
   <tr>
     <td width="50%">
-      <img src="demos/01-connect.jpg" alt="One-click connect by phone name" width="100%" /><br />
-      <sub><strong>One-click pair:</strong> click the phone name on PC without typing tokens or QR hashes.</sub>
+      <img src="demos/reddit-01-vs-phonelink.jpg" alt="ForwardClash vs Windows Phone Link" width="100%" /><br />
+      <sub><strong>ForwardClash vs Phone Link:</strong> no Microsoft account, hotspot support, and scrcpy on any Android phone.</sub>
     </td>
     <td width="50%">
-      <img src="demos/02-clipboard.jpg" alt="Two-way clipboard and screenshot sync" width="100%" /><br />
-      <sub><strong>Clipboard and images:</strong> two-way text and PNG screenshot sync.</sub>
+      <img src="demos/reddit-02-connect-hotspot.jpg" alt="One-click connect across Wi-Fi and hotspot" width="100%" /><br />
+      <sub><strong>One-click pair:</strong> click the phone name on PC without duplicates across router Wi-Fi or mobile hotspot.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="demos/03-files.jpg" alt="Quick Settings Send files" width="100%" /><br />
-      <sub><strong>Direct file stream:</strong> send photos and videos from Quick Settings or the Share sheet.</sub>
+      <img src="demos/reddit-03-clipboard-files.jpg" alt="Two-way screenshot clipboard and Quick Settings file stream" width="100%" /><br />
+      <sub><strong>Clipboard &amp; disk streaming:</strong> two-way text + PNG screenshots and direct large-file streaming from Quick Settings.</sub>
     </td>
     <td width="50%">
-      <img src="demos/04-mirror.jpg" alt="Wireless 60 FPS screen mirroring" width="100%" /><br />
-      <sub><strong>Wireless mirror:</strong> launch scrcpy in one tap from Android or the Windows tray.</sub>
+      <img src="demos/reddit-04-mirror-installer.jpg" alt="Wireless 60 FPS scrcpy and Windows installer" width="100%" /><br />
+      <sub><strong>Wireless mirror &amp; setup:</strong> 1-tap 60 FPS scrcpy mirroring plus a Windows installer that bundles adb and scrcpy on PATH.</sub>
     </td>
   </tr>
 </table>
+
+## ForwardClash vs Windows Phone Link
+
+| Feature | ForwardClash | Windows Phone Link |
+| --- | --- | --- |
+| Account & cloud | None (direct HTTP over local LAN or phone hotspot) | Requires Microsoft account and cloud pairing |
+| Mobile hotspot | Works directly when the PC connects to the phone's Wi-Fi hotspot | Often requires router Wi-Fi and Bluetooth proximity |
+| Pairing flow | Click the phone name in the Windows tray (no codes or hashes) | Microsoft sign-in and multi-step permission prompts |
+| Screen mirroring | Wireless 60 FPS `scrcpy` on any Android device | Screen projection restricted to select OEM phones |
+| Screenshots & clipboard | Two-way text + full PNG screenshots across PC and Android | Text + limited recent photo roll sync |
+| Large file transfers | Direct-to-disk streaming via `Send files` tile or Android Share | Drag-and-drop limited by phone OEM support |
+| PC footprint & dependencies | Single Rust binary (~1.2 MB); Setup bundles `adb` + `scrcpy` | Background UWP app tied to Microsoft Store services |
 
 ## Features
 
@@ -44,9 +56,12 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 ## Quick start
 
 1. Open [Releases](https://github.com/park-bit/ForwardClash/releases).
-2. Download `ForwardClash.exe` (and `ForwardClashSync.apk` if you want background Android sync and the notification tray mirror button).
-3. Double-click `ForwardClash.exe`. If Windows SmartScreen appears, choose **More info -> Run anyway**.
-4. When Windows Firewall asks, allow **Private networks** (uses TCP port `8765` and UDP discovery port `8766`).
+2. Download one of the Windows builds (and `ForwardClashSync.apk` for Android):
+   - **`ForwardClash-Setup-x64.exe` (recommended):** lets you pick any install directory, bundles `adb.exe` and `scrcpy.exe` under `tools\`, adds both the app folder and `tools\` to `PATH`, and registers Windows startup.
+   - **`ForwardClash-windows-x64.zip`:** portable bundle with `ForwardClash.exe` and `tools\` ready to unzip anywhere.
+   - **`ForwardClash.exe`:** standalone single binary (auto-installs `Genymobile.scrcpy` via `winget` on first mirror launch if missing).
+3. Launch ForwardClash. If Windows SmartScreen appears, choose **More info -> Run anyway**.
+4. When Windows Firewall asks, allow **Private networks** (or allow `ForwardClash.exe` on Public networks if using a phone Wi-Fi hotspot; uses TCP port `8765` and UDP port `8766`).
 5. Click the ForwardClash icon in the Windows system tray to view discovered phones, folders, or launch mirroring.
 
 ## Connecting a phone (no hash required)
@@ -77,7 +92,8 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 
 ## Android screen mirroring
 
-- Install [scrcpy](https://github.com/Genymobile/scrcpy) on Windows (`winget install Genymobile.scrcpy`) so `scrcpy` and `adb` are on `PATH`.
+- `ForwardClash-Setup-x64.exe` and `ForwardClash-windows-x64.zip` already bundle `adb.exe` and `scrcpy.exe` in `tools\`, and ForwardClash prepends that directory to its runtime `PATH`.
+- If you downloaded the standalone `ForwardClash.exe` without `tools\`, ForwardClash automatically runs `winget install Genymobile.scrcpy` on demand (or you can install [scrcpy](https://github.com/Genymobile/scrcpy) manually).
 - Connect the phone over USB once (clicking the phone's name automatically enables wireless `adb tcpip 5555` until phone reboot), or enable **Wireless debugging** on your phone.
 - Start mirroring from the Windows tray (**Mirror phone screen**), the **Mirror** tab in the web UI, or the **Screen mirror** button in Android's notification tray.
 

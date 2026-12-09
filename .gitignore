@@ -2,8 +2,8 @@
 /dist/
 /.ci/
 /demos/*
-!/demos/01-connect.jpg
-!/demos/02-clipboard.jpg
-!/demos/03-files.jpg
-!/demos/04-mirror.jpg
+!/demos/reddit-01-vs-phonelink.jpg
+!/demos/reddit-02-connect-hotspot.jpg
+!/demos/reddit-03-clipboard-files.jpg
+!/demos/reddit-04-mirror-installer.jpg
 *.part
