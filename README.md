@@ -6,6 +6,12 @@ Phone <-> PC over the same Wi-Fi. One small Windows binary runs quietly in the s
 
 Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring (`scrcpy`), with no cloud account.
 
+## Demo
+
+[![ForwardClash narrated 9:16 walkthrough](demos/ForwardClash-Instagram-9x16.jpg)](demos/ForwardClash-Instagram-9x16.mp4)
+
+Watch or download the 24-second walkthrough: [demos/ForwardClash-Instagram-9x16.mp4](demos/ForwardClash-Instagram-9x16.mp4)
+
 ## Features
 
 - Two-way text and image clipboard sync between Windows and Android.

@@ -1,5 +1,7 @@
 /target/
 /dist/
 /.ci/
-/demos/
+/demos/*
+!/demos/ForwardClash-Instagram-9x16.mp4
+!/demos/ForwardClash-Instagram-9x16.jpg
 *.part
