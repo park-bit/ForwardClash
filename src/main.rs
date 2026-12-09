@@ -356,7 +356,9 @@ pub fn is_local_ip(ip: &str) -> bool {
     ip.is_empty()
         || ip == "127.0.0.1"
         || ip == "::1"
-        || ip.parse::<std::net::IpAddr>().is_ok_and(|addr| UdpSocket::bind((addr, 0)).is_ok())
+        || ip
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|addr| UdpSocket::bind((addr, 0)).is_ok())
 }
 
 fn print_qr(url: &str) {

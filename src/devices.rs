@@ -117,7 +117,10 @@ impl DeviceHub {
             return;
         };
         let mut g = lock(&self.state);
-        let has_named = g.paired.iter().any(|e| e.id.is_some() || !is_generic_name(&e.name));
+        let has_named = g
+            .paired
+            .iter()
+            .any(|e| e.id.is_some() || !is_generic_name(&e.name));
         if has_named || g.paired.iter().any(|e| e.ip == addr) {
             return;
         }
@@ -144,7 +147,8 @@ impl DeviceHub {
             let now = Instant::now();
             unhide(&mut g.dismissed, clean_id, Some(ip), &clean_name, now);
             if clean_id.is_some() || !is_generic_name(&clean_name) {
-                g.paired.retain(|e| e.id.is_some() || !is_generic_name(&e.name));
+                g.paired
+                    .retain(|e| e.id.is_some() || !is_generic_name(&e.name));
             }
             let existing = find_paired_index(&g.paired, clean_id, Some(ip), Some(&clean_name));
             if let Some(idx) = existing {
@@ -800,7 +804,8 @@ pub fn connect_by_id(app: &App, id: &str) -> Result<DeviceView, String> {
         }
         if let Some(ip) = resolved_ip.as_deref() {
             if target.device_id.is_some() || !is_generic_name(&target.name) {
-                g.paired.retain(|e| e.id.is_some() || !is_generic_name(&e.name));
+                g.paired
+                    .retain(|e| e.id.is_some() || !is_generic_name(&e.name));
             }
             if let Some(idx) = find_paired_index(
                 &g.paired,
