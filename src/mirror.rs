@@ -78,7 +78,11 @@ fn with_tool_env<'a>(cmd: &'a mut Command, bin: &Path) -> &'a mut Command {
 }
 
 fn find_scrcpy() -> Option<PathBuf> {
-    let exe_name = if cfg!(windows) { "scrcpy.exe" } else { "scrcpy" };
+    let exe_name = if cfg!(windows) {
+        "scrcpy.exe"
+    } else {
+        "scrcpy"
+    };
     if let Some(bundled) = bundled_binary(exe_name) {
         return Some(bundled);
     }
