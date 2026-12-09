@@ -633,7 +633,8 @@ mod tests {
     fn prepends_tool_dirs_without_duplicating() {
         let temp = std::env::temp_dir();
         let existing = std::env::join_paths([&temp]).unwrap_or_else(|_| OsString::new());
-        let joined = build_path_env(Some(&temp), &[temp.clone()], Some(existing)).unwrap();
+        let dirs = std::slice::from_ref(&temp);
+        let joined = build_path_env(Some(&temp), dirs, Some(existing)).unwrap();
         let items: Vec<PathBuf> = std::env::split_paths(&joined).collect();
         assert_eq!(items.iter().filter(|p| *p == &temp).count(), 1);
     }
