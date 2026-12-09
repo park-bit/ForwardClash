@@ -46,13 +46,44 @@ jobs:
       - name: Build
         run: cargo build --locked --release
 
+      - name: Fetch adb and scrcpy
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "ForwardClash-CI" }
+          $asset = $rel.assets | Where-Object { $_.name -match '^scrcpy-win64-.*\.zip$' } | Select-Object -First 1
+          if (-not $asset) { throw "Could not find scrcpy win64 release asset" }
+          New-Item -ItemType Directory -Force .ci/tools_tmp | Out-Null
+          $zip = ".ci/tools_tmp/scrcpy-win64.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath .ci/tools_tmp/extracted -Force
+          $toolRoot = Get-ChildItem .ci/tools_tmp/extracted -Directory | Select-Object -First 1
+          if (-not $toolRoot -or -not (Test-Path (Join-Path $toolRoot.FullName "scrcpy.exe")) -or -not (Test-Path (Join-Path $toolRoot.FullName "adb.exe"))) {
+            throw "Extracted scrcpy archive missing scrcpy.exe or adb.exe"
+          }
+          New-Item -ItemType Directory -Force dist/stage/tools | Out-Null
+          Copy-Item (Join-Path $toolRoot.FullName "*") dist/stage/tools/ -Recurse -Force
+
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
+          New-Item -ItemType Directory -Force dist/stage | Out-Null
           Copy-Item target/release/forwardclash.exe dist/ForwardClash.exe
-          Compress-Archive -Path dist/ForwardClash.exe -DestinationPath dist/ForwardClash-windows-x64.zip -Force
-          $lines = foreach ($file in 'dist/ForwardClash.exe', 'dist/ForwardClash-windows-x64.zip') {
+          Copy-Item target/release/forwardclash.exe dist/stage/ForwardClash.exe
+          Compress-Archive -Path dist/stage/* -DestinationPath dist/ForwardClash-windows-x64.zip -Force
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          $stageAbs = (Resolve-Path dist/stage).Path
+          $outAbs = (Resolve-Path dist).Path
+          & $iscc "/DAppVersion=$ver" "/DStageDir=$stageAbs" "/DOutDir=$outAbs" installer/ForwardClash.iss
+          if ($LASTEXITCODE) { throw "Inno Setup build failed" }
+          $lines = foreach ($file in 'dist/ForwardClash.exe', 'dist/ForwardClash-Setup-x64.exe', 'dist/ForwardClash-windows-x64.zip') {
             $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
             "$hash  $(Split-Path $file -Leaf)"
           }
@@ -64,6 +95,7 @@ jobs:
           name: ForwardClash-windows-x64
           path: |
             dist/ForwardClash.exe
+            dist/ForwardClash-Setup-x64.exe
             dist/ForwardClash-windows-x64.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -127,6 +159,7 @@ jobs:
         with:
           files: |
             dist/ForwardClash.exe
+            dist/ForwardClash-Setup-x64.exe
             dist/ForwardClash-windows-x64.zip
             dist/ForwardClashSync.apk
             dist/SHA256SUMS.txt

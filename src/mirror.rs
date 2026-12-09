@@ -1,7 +1,10 @@
 //! Screen mirroring: the PC runs adb + scrcpy against the phone.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -25,7 +28,60 @@ fn port(v: &Value) -> Option<u16> {
     v.as_str()?.trim().parse().ok().filter(|p| *p > 0)
 }
 
+fn app_tool_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            dirs.push(parent.join("tools"));
+            dirs.push(parent.to_path_buf());
+        }
+    }
+    dirs
+}
+
+fn bundled_binary(name: &str) -> Option<PathBuf> {
+    app_tool_dirs()
+        .into_iter()
+        .map(|dir| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+fn build_path_env(
+    extra_dir: Option<&Path>,
+    tool_dirs: &[PathBuf],
+    base_path: Option<OsString>,
+) -> Option<OsString> {
+    let mut entries: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = extra_dir.filter(|p| !p.as_os_str().is_empty()) {
+        entries.push(dir.to_path_buf());
+    }
+    for dir in tool_dirs {
+        if dir.is_dir() && !entries.iter().any(|e| e == dir) {
+            entries.push(dir.clone());
+        }
+    }
+    if let Some(existing) = base_path {
+        for dir in std::env::split_paths(&existing) {
+            if !entries.iter().any(|e| e == &dir) {
+                entries.push(dir);
+            }
+        }
+    }
+    std::env::join_paths(entries).ok()
+}
+
+fn with_tool_env<'a>(cmd: &'a mut Command, bin: &Path) -> &'a mut Command {
+    if let Some(joined) = build_path_env(bin.parent(), &app_tool_dirs(), std::env::var_os("PATH")) {
+        cmd.env("PATH", joined);
+    }
+    cmd
+}
+
 fn find_scrcpy() -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) { "scrcpy.exe" } else { "scrcpy" };
+    if let Some(bundled) = bundled_binary(exe_name) {
+        return Some(bundled);
+    }
     let mut cmd = Command::new("scrcpy");
     cmd.arg("--version")
         .stdin(Stdio::null())
@@ -57,6 +113,35 @@ fn find_scrcpy() -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+static AUTO_INSTALL_TRIED: AtomicBool = AtomicBool::new(false);
+
+fn ensure_scrcpy() -> Option<PathBuf> {
+    if let Some(found) = find_scrcpy() {
+        return Some(found);
+    }
+    #[cfg(windows)]
+    if !AUTO_INSTALL_TRIED.swap(true, Ordering::Relaxed) {
+        let mut cmd = Command::new("winget");
+        cmd.args([
+            "install",
+            "--silent",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "-e",
+            "--id",
+            "Genymobile.scrcpy",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        if no_window(&mut cmd).status().is_ok_and(|s| s.success()) {
+            return find_scrcpy();
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
 fn find_file_named(dir: &Path, target: &str, depth: u8) -> Option<PathBuf> {
     let direct = dir.join(target);
     if direct.is_file() {
@@ -76,8 +161,35 @@ fn find_file_named(dir: &Path, target: &str, depth: u8) -> Option<PathBuf> {
 }
 
 pub(crate) fn resolve_adb() -> PathBuf {
+    let adb_name = if cfg!(windows) { "adb.exe" } else { "adb" };
+    if let Some(bundled) = bundled_binary(adb_name) {
+        return bundled;
+    }
     if let Some(scrcpy) = find_scrcpy() {
         return adb_program(&scrcpy);
+    }
+    #[cfg(windows)]
+    if let Some(local) = dirs::data_local_dir() {
+        let link = local.join(r"Microsoft\WinGet\Links\adb.exe");
+        if link.is_file() {
+            return link;
+        }
+    }
+    PathBuf::from(adb_name)
+}
+
+fn adb_program(scrcpy: &Path) -> PathBuf {
+    let adb_name = if cfg!(windows) { "adb.exe" } else { "adb" };
+    if let Some(parent) = scrcpy.parent() {
+        if !parent.as_os_str().is_empty() {
+            let bundled = parent.join(adb_name);
+            if bundled.is_file() {
+                return bundled;
+            }
+        }
+    }
+    if let Some(bundled) = bundled_binary(adb_name) {
+        return bundled;
     }
     #[cfg(windows)]
     if let Some(local) = dirs::data_local_dir() {
@@ -89,23 +201,12 @@ pub(crate) fn resolve_adb() -> PathBuf {
     PathBuf::from(if cfg!(windows) { "adb.exe" } else { "adb" })
 }
 
-fn adb_program(scrcpy: &Path) -> PathBuf {
-    if let Some(parent) = scrcpy.parent() {
-        if !parent.as_os_str().is_empty() {
-            let bundled = parent.join(if cfg!(windows) { "adb.exe" } else { "adb" });
-            if bundled.is_file() {
-                return bundled;
-            }
-        }
-    }
-    PathBuf::from("adb")
-}
-
 pub(crate) fn run_adb(adb: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(adb);
     cmd.args(args).stdin(Stdio::null());
+    with_tool_env(&mut cmd, adb);
     let out = no_window(&mut cmd).output().map_err(|_| {
-        "adb not found on PC - install scrcpy (which includes adb) and add it to PATH".to_string()
+        "adb not found on PC - use the Windows installer or install scrcpy".to_string()
     })?;
     Ok(format!(
         "{}{}",
@@ -406,12 +507,16 @@ fn resolve_target(
     )
 }
 
-fn spawn_scrcpy(scrcpy: &Path, serial: &str) -> Result<(), String> {
+fn spawn_scrcpy(scrcpy: &Path, adb: &Path, serial: &str) -> Result<(), String> {
     let mut cmd = Command::new(scrcpy);
     cmd.args(["-s", serial])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    with_tool_env(&mut cmd, scrcpy);
+    if adb.is_file() {
+        cmd.env("ADB", adb);
+    }
     let mut child = no_window(&mut cmd)
         .spawn()
         .map_err(|_| "scrcpy not found on PC - install it and add it to PATH".to_string())?;
@@ -422,13 +527,13 @@ fn spawn_scrcpy(scrcpy: &Path, serial: &str) -> Result<(), String> {
 }
 
 pub fn launch_auto(preferred_ip: Option<&str>) -> Result<(), String> {
-    let scrcpy = find_scrcpy().ok_or_else(|| {
-        "scrcpy not found on PC.\n\nInstall it with:\n  winget install Genymobile.scrcpy"
+    let scrcpy = ensure_scrcpy().ok_or_else(|| {
+        "scrcpy not found on PC.\n\nRun the Windows installer or install it with:\n  winget install Genymobile.scrcpy"
             .to_string()
     })?;
     let adb = adb_program(&scrcpy);
     let serial = resolve_target(&adb, preferred_ip, None, None, "")?;
-    spawn_scrcpy(&scrcpy, &serial)
+    spawn_scrcpy(&scrcpy, &adb, &serial)
 }
 
 pub fn start(app: &App, req: &mut Request) -> Reply {
@@ -438,12 +543,12 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "bad request");
     };
-    let scrcpy = match find_scrcpy() {
+    let scrcpy = match ensure_scrcpy() {
         Some(path) => path,
         None => {
             return fail(
                 500,
-                "scrcpy not found on PC - install it (winget install Genymobile.scrcpy)",
+                "scrcpy not found on PC - use the Windows installer or winget install Genymobile.scrcpy",
             );
         }
     };
@@ -458,7 +563,7 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
     };
     app.remember_phone_ip(&ip);
 
-    match spawn_scrcpy(&scrcpy, &serial) {
+    match spawn_scrcpy(&scrcpy, &adb, &serial) {
         Ok(()) => ok_json(json!({ "ok": true, "serial": serial })),
         Err(msg) => fail(500, &msg),
     }
@@ -466,8 +571,11 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
     use super::{
-        matches_ip, parse_adb_devices, parse_adb_devices_long, parse_mdns_entries,
+        build_path_env, matches_ip, parse_adb_devices, parse_adb_devices_long, parse_mdns_entries,
         parse_mdns_targets, parse_wlan_ip,
     };
 
@@ -515,5 +623,14 @@ mod tests {
         let route = "10.205.60.140/30 dev rmnet_data2 proto kernel scope link src 10.205.60.142\n\
             192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.6\n";
         assert_eq!(parse_wlan_ip(route).as_deref(), Some("192.168.1.6"));
+    }
+
+    #[test]
+    fn prepends_tool_dirs_without_duplicating() {
+        let temp = std::env::temp_dir();
+        let existing = std::env::join_paths([&temp]).unwrap_or_else(|_| OsString::new());
+        let joined = build_path_env(Some(&temp), &[temp.clone()], Some(existing)).unwrap();
+        let items: Vec<PathBuf> = std::env::split_paths(&joined).collect();
+        assert_eq!(items.iter().filter(|p| *p == &temp).count(), 1);
     }
 }
