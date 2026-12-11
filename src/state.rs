@@ -475,7 +475,7 @@ impl ClipEntry {
     fn from_json(v: &Value) -> Option<Self> {
         let id = v["id"].as_u64()?;
         let kind = v["kind"].as_str().unwrap_or("text").into();
-        let text = v["text"].as_str().unwrap_or("").into();
+        let text: String = v["text"].as_str().unwrap_or("").into();
         let image_key = v["imageKey"].as_str().unwrap_or("").into();
         let device = v["device"].as_str().unwrap_or("PC").into();
         let pinned = v["pinned"].as_bool().unwrap_or(false);
@@ -1034,11 +1034,9 @@ impl StateHub {
             entities,
         };
         g.clip_history.insert(0, entry.clone());
-        prune_clip_history(
-            &mut g.clip_history,
-            g.prefs.clipboard_max_items,
-            g.prefs.clipboard_retention_days,
-        );
+        let max_items = g.prefs.clipboard_max_items;
+        let retention_days = g.prefs.clipboard_retention_days;
+        prune_clip_history(&mut g.clip_history, max_items, retention_days);
         let serialized = Value::Array(g.clip_history.iter().map(ClipEntry::to_json).collect());
         let tl_title = if kind == "image" {
             "Clipboard image".into()

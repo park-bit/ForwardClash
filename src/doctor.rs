@@ -1,5 +1,6 @@
 //! Connection Doctor: local network, firewall, tool, ADB, and permission diagnostics.
 
+#[cfg(windows)]
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -33,7 +34,8 @@ pub fn diagnose(app: &App) -> Value {
     let mut checks = Vec::new();
 
     // 1. Server and LAN reachability
-    let ip = crate::lan_ip();
+    let ip_opt = crate::lan_ip();
+    let ip_label = ip_opt.as_deref().unwrap_or("unavailable");
     let loopback_ok = std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], app.port)),
         std::time::Duration::from_millis(350),
@@ -44,7 +46,7 @@ pub fn diagnose(app: &App) -> Value {
         title: "HTTP and UDP bridge".into(),
         status: if loopback_ok { "ok" } else { "warn" }.into(),
         detail: format!(
-            "Listening on {ip}:{} (UDP beacon {})",
+            "Listening on {ip_label}:{} (UDP beacon {})",
             app.port,
             app.port + 1
         ),
@@ -91,7 +93,7 @@ pub fn diagnose(app: &App) -> Value {
 
     // 4. Connected phone health & Android 15+ permission elevation
     let telemetry = app.state.telemetry_map();
-    let devices = app.devices.snapshot();
+    let devices = crate::devices::snapshot(app);
     if devices.is_empty() {
         checks.push(CheckItem {
             id: "phones".into(),
@@ -144,7 +146,7 @@ pub fn diagnose(app: &App) -> Value {
     }
 
     json!({
-        "ip": ip,
+        "ip": ip_opt,
         "port": app.port,
         "checks": checks.iter().map(CheckItem::to_json).collect::<Vec<_>>(),
     })

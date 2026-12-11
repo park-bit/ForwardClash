@@ -36,8 +36,7 @@ fn req_device_id(app: &App, req: &Request, body: Option<&Value>) -> String {
             return id.to_string();
         }
     }
-    app.devices
-        .snapshot()
+    crate::devices::snapshot(app)
         .into_iter()
         .find(|d| d.paired)
         .and_then(|d| d.device_id.or(Some(d.id)))
@@ -123,7 +122,7 @@ pub fn handoff(app: &App, req: &mut Request) -> Reply {
         }
     } else {
         let dev = body["deviceId"].as_str().unwrap_or("*");
-        let has_paired = app.devices.snapshot().iter().any(|d| d.paired);
+        let has_paired = crate::devices::snapshot(app).iter().any(|d| d.paired);
         if has_paired {
             app.state
                 .enqueue_command(dev, "link.open", json!({ "url": url }));
@@ -305,7 +304,7 @@ pub fn call_action(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");
     };
-    let dev = body["deviceId"].as_str().unwrap_or("*");
+    let dev = body["deviceId"].as_str().unwrap_or("*").to_string();
     let op = body["op"].as_str().unwrap_or("dial");
     let cmd_op = match op {
         "answer" => "call.answer",
@@ -325,7 +324,7 @@ pub fn call_action(app: &App, req: &mut Request) -> Reply {
                 .add_timeline("call", "PC", &format!("Dialed {num}"), "", num);
         }
     }
-    let id = app.state.enqueue_command(dev, cmd_op, body);
+    let id = app.state.enqueue_command(&dev, cmd_op, body);
     ok_json(json!({ "ok": true, "id": id }))
 }
 
@@ -344,8 +343,8 @@ pub fn phone_toggle(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");
     };
-    let dev = body["deviceId"].as_str().unwrap_or("*");
-    let id = app.state.enqueue_command(dev, "toggle.set", body);
+    let dev = body["deviceId"].as_str().unwrap_or("*").to_string();
+    let id = app.state.enqueue_command(&dev, "toggle.set", body);
     ok_json(json!({ "ok": true, "id": id }))
 }
 
@@ -353,8 +352,8 @@ pub fn phone_type(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");
     };
-    let dev = body["deviceId"].as_str().unwrap_or("*");
-    let id = app.state.enqueue_command(dev, "type.text", body);
+    let dev = body["deviceId"].as_str().unwrap_or("*").to_string();
+    let id = app.state.enqueue_command(&dev, "type.text", body);
     ok_json(json!({ "ok": true, "id": id }))
 }
 
@@ -448,8 +447,8 @@ pub fn phone_rpc_blob(app: &App, req: &mut Request, url: &str) -> Reply {
     let Some(rpc_id) = query(url, "id") else {
         return fail(400, "missing id");
     };
-    let content_type = header_val(req, "Content-Type")
-        .unwrap_or_else(|| "application/octet-stream".into());
+    let content_type =
+        header_val(req, "Content-Type").unwrap_or_else(|| "application/octet-stream".into());
     let mut bytes = Vec::new();
     if req
         .as_reader()
@@ -541,8 +540,8 @@ pub fn phone_storage_action(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");
     };
-    let dev = body["deviceId"].as_str().unwrap_or("*");
-    rpc_json_or_err(app, dev, "storage.action", body)
+    let dev = body["deviceId"].as_str().unwrap_or("*").to_string();
+    rpc_json_or_err(app, &dev, "storage.action", body)
 }
 
 pub fn remote_input(app: &App, req: &mut Request) -> Reply {
@@ -831,7 +830,7 @@ pub fn camera_request(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");
     };
-    let dev = body["deviceId"].as_str().unwrap_or("*");
+    let dev = body["deviceId"].as_str().unwrap_or("*").to_string();
     let op = match body["mode"].as_str().unwrap_or("photo") {
         "scan" => "camera.scan",
         "voice" => "voice.record",
@@ -839,7 +838,7 @@ pub fn camera_request(app: &App, req: &mut Request) -> Reply {
         "webcam_stop" => "webcam.stop",
         _ => "camera.photo",
     };
-    let id = app.state.enqueue_command(dev, op, body);
+    let id = app.state.enqueue_command(&dev, op, body);
     ok_json(json!({ "ok": true, "id": id }))
 }
 
