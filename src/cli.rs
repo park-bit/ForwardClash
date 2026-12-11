@@ -142,7 +142,9 @@ fn local_api(
     req.push_str("\r\n");
     req.push_str(&payload);
 
-    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| e.to_string())?;
     stream.flush().map_err(|e| e.to_string())?;
     let mut raw = String::new();
     stream.read_to_string(&mut raw).map_err(|e| e.to_string())?;
@@ -153,7 +155,8 @@ fn local_api(
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(500);
-    let parsed: Value = serde_json::from_str(body_str).unwrap_or_else(|_| json!({ "raw": body_str }));
+    let parsed: Value =
+        serde_json::from_str(body_str).unwrap_or_else(|_| json!({ "raw": body_str }));
     if code >= 400 {
         let msg = parsed["error"]
             .as_str()
@@ -180,7 +183,10 @@ fn cmd_status(data_dir: &Path, port: u16) -> i32 {
                         "visible"
                     };
                     let tr = d["transport"].as_str().unwrap_or("");
-                    let bat = d["battery"].as_i64().map(|b| format!(" {b}%")).unwrap_or_default();
+                    let bat = d["battery"]
+                        .as_i64()
+                        .map(|b| format!(" {b}%"))
+                        .unwrap_or_default();
                     println!("- {name}{bat} [{paired}, {tr}]");
                 }
             }
@@ -196,7 +202,11 @@ fn cmd_status(data_dir: &Path, port: u16) -> i32 {
 fn cmd_doctor(data_dir: &Path, port: u16) -> i32 {
     match local_api(data_dir, port, "GET", "/api/doctor", None) {
         Ok(v) => {
-            println!("ForwardClash Doctor ({}:{})", v["ip"].as_str().unwrap_or("-"), port);
+            println!(
+                "ForwardClash Doctor ({}:{})",
+                v["ip"].as_str().unwrap_or("-"),
+                port
+            );
             if let Some(checks) = v["checks"].as_array() {
                 for c in checks {
                     let status = c["status"].as_str().unwrap_or("?");
@@ -228,7 +238,13 @@ fn cmd_ring(data_dir: &Path, port: u16) -> i32 {
 }
 
 fn cmd_open(data_dir: &Path, port: u16, url: &str) -> i32 {
-    match local_api(data_dir, port, "POST", "/api/handoff", Some(&json!({ "url": url }))) {
+    match local_api(
+        data_dir,
+        port,
+        "POST",
+        "/api/handoff",
+        Some(&json!({ "url": url })),
+    ) {
         Ok(_) => {
             println!("Sent link to phone.");
             0
@@ -256,7 +272,13 @@ fn cmd_get_clip(data_dir: &Path, port: u16) -> i32 {
 }
 
 fn cmd_set_clip(data_dir: &Path, port: u16, text: &str) -> i32 {
-    match local_api(data_dir, port, "POST", "/api/clip", Some(&json!({ "text": text }))) {
+    match local_api(
+        data_dir,
+        port,
+        "POST",
+        "/api/clip",
+        Some(&json!({ "text": text })),
+    ) {
         Ok(_) => {
             println!("Copied to PC and phone clipboard.");
             0

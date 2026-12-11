@@ -152,7 +152,11 @@ pub fn get_thumb(app: &App, url: &str) -> Reply {
     let Some(key) = query(url, "key") else {
         return fail(400, "missing key");
     };
-    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if key.is_empty()
+        || !key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return fail(400, "bad key");
     }
     let path = app.data_dir.join("clips").join(format!("{key}.png"));
@@ -169,7 +173,8 @@ pub fn set_text(app: &App, req: &mut Request) -> Reply {
     };
     match with_clipboard(app, |cb| cb.set_text(text.clone())) {
         Some(()) => {
-            app.state.record_clip("text", &text, "", &source, false, None);
+            app.state
+                .record_clip("text", &text, "", &source, false, None);
             let entities = extract_entities(&text);
             ok_json(json!({ "ok": true, "entities": entities.to_json() }))
         }
@@ -363,7 +368,10 @@ pub fn spawn_watcher(app: Arc<App>) {
             if meta.sensitive && !prefs.sync_passwords {
                 continue;
             }
-            if prefs.app_exclusion_mode(meta.owner_exe.as_deref()).is_some() {
+            if prefs
+                .app_exclusion_mode(meta.owner_exe.as_deref())
+                .is_some()
+            {
                 continue;
             }
 
@@ -375,7 +383,13 @@ pub fn spawn_watcher(app: Arc<App>) {
                 }
                 if let Ok(img) = cb.get_image() {
                     let key = image_key(&img).to_string();
-                    cache_png_thumb(&app.state, &key, img.width as u32, img.height as u32, &img.bytes);
+                    cache_png_thumb(
+                        &app.state,
+                        &key,
+                        img.width as u32,
+                        img.height as u32,
+                        &img.bytes,
+                    );
                     return Ok(ClipSlot::Image {
                         width: img.width,
                         height: img.height,

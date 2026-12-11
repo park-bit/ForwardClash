@@ -43,7 +43,11 @@ pub fn diagnose(app: &App) -> Value {
         id: "server".into(),
         title: "HTTP and UDP bridge".into(),
         status: if loopback_ok { "ok" } else { "warn" }.into(),
-        detail: format!("Listening on {ip}:{} (UDP beacon {})", app.port, app.port + 1),
+        detail: format!(
+            "Listening on {ip}:{} (UDP beacon {})",
+            app.port,
+            app.port + 1
+        ),
         fix: None,
         fix_label: None,
     });
@@ -108,7 +112,10 @@ pub fn diagnose(app: &App) -> Value {
                 .and_then(|v| v["missingPerms"].as_array())
                 .map_or(0, Vec::len);
             let detail = if !dev.paired {
-                format!("{} is visible ({}) and waiting to pair", dev.name, dev.transport)
+                format!(
+                    "{} is visible ({}) and waiting to pair",
+                    dev.name, dev.transport
+                )
             } else if missing_len > 0 {
                 format!(
                     "{} ({tier}): {missing_len} optional permission(s) not enabled yet",
@@ -192,9 +199,15 @@ fn check_network_profile() -> CheckItem {
     match out {
         Ok(o) if o.status.success() => {
             let text = String::from_utf8_lossy(&o.stdout);
-            let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            let lines: Vec<&str> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
             let has_public = lines.iter().any(|l| l.ends_with(":Public"));
-            let has_private = lines.iter().any(|l| l.ends_with(":Private") || l.ends_with(":DomainAuthenticated"));
+            let has_private = lines
+                .iter()
+                .any(|l| l.ends_with(":Private") || l.ends_with(":DomainAuthenticated"));
             if has_public && !has_private {
                 CheckItem {
                     id: "net_profile".into(),
@@ -283,7 +296,10 @@ fn check_firewall(port: u16) -> CheckItem {
         id: "firewall".into(),
         title: "Firewall".into(),
         status: "ok".into(),
-        detail: format!("Allow inbound TCP {port} and UDP {} on LAN if a host firewall is active", port + 1),
+        detail: format!(
+            "Allow inbound TCP {port} and UDP {} on LAN if a host firewall is active",
+            port + 1
+        ),
         fix: None,
         fix_label: None,
     }

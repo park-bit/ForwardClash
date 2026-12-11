@@ -1647,14 +1647,20 @@ fn handle_command(cmd: usize, from_panel: bool) {
             if from_panel {
                 hide_panel();
             }
-            let base = format!("http://127.0.0.1:{}/?tab=timeline#{}", state.app.port, state.app.token);
+            let base = format!(
+                "http://127.0.0.1:{}/?tab=timeline#{}",
+                state.app.port, state.app.token
+            );
             open_shell(&base);
         }
         CMD_OPEN_DOCTOR => {
             if from_panel {
                 hide_panel();
             }
-            let base = format!("http://127.0.0.1:{}/?tab=settings#{}", state.app.port, state.app.token);
+            let base = format!(
+                "http://127.0.0.1:{}/?tab=settings#{}",
+                state.app.port, state.app.token
+            );
             open_shell(&base);
         }
         CMD_HIDE | IDCANCEL => hide_panel(),

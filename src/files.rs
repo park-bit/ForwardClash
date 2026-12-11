@@ -320,7 +320,8 @@ pub fn upload_camera(app: &App, req: &mut Request, url: &str) -> Reply {
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or(name);
     let rel = format!("Camera/{saved}");
-    app.state.record_camera_capture(&saved, &source, &mode, &rel);
+    app.state
+        .record_camera_capture(&saved, &source, &mode, &rel);
     app.state.add_timeline(
         "photo",
         &source,
@@ -359,7 +360,8 @@ pub fn upload_voice(app: &App, req: &mut Request, url: &str) -> Reply {
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or(name);
     let rel = format!("VoiceNotes/{saved}");
-    app.state.record_voice_note(&saved, &source, duration_ms, &rel);
+    app.state
+        .record_voice_note(&saved, &source, duration_ms, &rel);
     app.state.add_timeline(
         "voice",
         &source,

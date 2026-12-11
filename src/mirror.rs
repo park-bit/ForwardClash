@@ -353,7 +353,21 @@ pub(crate) fn elevate_appops_all() -> Result<usize, String> {
     for d in &devs {
         let mut any = false;
         for op in ops {
-            if run_adb(&adb, &["-s", &d.serial, "shell", "appops", "set", "dev.forwardclash.sync", op, "allow"]).is_ok() {
+            if run_adb(
+                &adb,
+                &[
+                    "-s",
+                    &d.serial,
+                    "shell",
+                    "appops",
+                    "set",
+                    "dev.forwardclash.sync",
+                    op,
+                    "allow",
+                ],
+            )
+            .is_ok()
+            {
                 any = true;
             }
         }
@@ -367,7 +381,10 @@ pub(crate) fn elevate_appops_all() -> Result<usize, String> {
 pub(crate) fn list_packages(preferred_ip: Option<&str>) -> Result<Vec<String>, String> {
     let adb = resolve_adb();
     let serial = resolve_target(&adb, preferred_ip, None, None, "")?;
-    let raw = run_adb(&adb, &["-s", &serial, "shell", "pm", "list", "packages", "-3"])?;
+    let raw = run_adb(
+        &adb,
+        &["-s", &serial, "shell", "pm", "list", "packages", "-3"],
+    )?;
     let mut pkgs: Vec<String> = raw
         .lines()
         .filter_map(|l| l.trim().strip_prefix("package:"))

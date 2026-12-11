@@ -78,9 +78,17 @@ impl LocalSendHub {
         if fp.is_empty() || fp == self.fingerprint {
             return None;
         }
-        let alias = v["alias"].as_str().unwrap_or("LocalSend Device").trim().to_string();
+        let alias = v["alias"]
+            .as_str()
+            .unwrap_or("LocalSend Device")
+            .trim()
+            .to_string();
         let model = v["deviceModel"].as_str().unwrap_or("").trim().to_string();
-        let kind = v["deviceType"].as_str().unwrap_or("desktop").trim().to_string();
+        let kind = v["deviceType"]
+            .as_str()
+            .unwrap_or("desktop")
+            .trim()
+            .to_string();
         let port = v["port"].as_u64().unwrap_or(u64::from(LOCALSEND_PORT)) as u16;
         let proto = v["protocol"].as_str().unwrap_or("https").trim().to_string();
         let peer = LocalSendPeer {
@@ -158,7 +166,11 @@ pub fn spawn(app: Arc<App>) {
 /// Sends a file to an HTTP-enabled LocalSend peer on the LAN.
 pub fn send_file_http(app: &App, peer_fp: &str, path: &Path) -> Result<String, String> {
     let peer = {
-        let g = app.localsend.peers.lock().unwrap_or_else(|e| e.into_inner());
+        let g = app
+            .localsend
+            .peers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         g.get(peer_fp)
             .cloned()
             .ok_or_else(|| "LocalSend peer not found or expired".to_string())?
@@ -207,8 +219,8 @@ pub fn send_file_http(app: &App, peer_fp: &str, path: &Path) -> Result<String, S
     if status != 200 {
         return Err(format!("peer declined transfer (HTTP {status})"));
     }
-    let parsed: Value =
-        serde_json::from_str(&resp_body).map_err(|_| "invalid prepare-upload response".to_string())?;
+    let parsed: Value = serde_json::from_str(&resp_body)
+        .map_err(|_| "invalid prepare-upload response".to_string())?;
     let session_id = parsed["sessionId"]
         .as_str()
         .ok_or_else(|| "missing sessionId".to_string())?;
@@ -248,8 +260,8 @@ fn http_request(
     let sock_addr: SocketAddr = addr
         .parse()
         .map_err(|_| format!("invalid address {addr}"))?;
-    let mut stream =
-        TcpStream::connect_timeout(&sock_addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let mut stream = TcpStream::connect_timeout(&sock_addr, Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
 
@@ -257,7 +269,9 @@ fn http_request(
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    stream.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|e| e.to_string())?;
     stream.write_all(body).map_err(|e| e.to_string())?;
     stream.flush().map_err(|e| e.to_string())?;
 

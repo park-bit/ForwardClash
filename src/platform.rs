@@ -84,7 +84,12 @@ pub fn run_user_command(cmd: &str) -> Result<(), String> {
 }
 
 /// Encodes downsampled RGBA pixels into PNG bytes cleanly.
-pub fn encode_rgba_png(rgba: &[u8], width: u32, height: u32, max_width: u32) -> Result<Vec<u8>, String> {
+pub fn encode_rgba_png(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    max_width: u32,
+) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 || rgba.len() < (width as usize) * (height as usize) * 4 {
         return Err("invalid frame buffer".into());
     }
@@ -247,7 +252,11 @@ mod imp {
         fn GlobalFree(h_mem: *mut c_void) -> *mut c_void;
         fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
         fn GlobalUnlock(h_mem: *mut c_void) -> i32;
-        fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut c_void;
+        fn OpenProcess(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            dw_process_id: u32,
+        ) -> *mut c_void;
         fn CloseHandle(h_object: *mut c_void) -> i32;
         fn QueryFullProcessImageNameW(
             h_process: *mut c_void,
@@ -267,12 +276,7 @@ mod imp {
             lp_directory: *const u16,
             n_show_cmd: i32,
         ) -> isize;
-        fn DragQueryFileW(
-            h_drop: *mut c_void,
-            i_file: u32,
-            lpsz_file: *mut u16,
-            cch: u32,
-        ) -> u32;
+        fn DragQueryFileW(h_drop: *mut c_void, i_file: u32, lpsz_file: *mut u16, cch: u32) -> u32;
     }
 
     #[link(name = "powrprof")]
@@ -319,7 +323,11 @@ mod imp {
         }
         // SAFETY: inputs is a valid contiguous slice of Win32 INPUT structs.
         unsafe {
-            SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32);
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                size_of::<Input>() as i32,
+            );
         }
     }
 
@@ -384,7 +392,12 @@ mod imp {
     pub fn move_mouse_abs_norm(nx: f32, ny: f32) {
         let ax = (nx.clamp(0.0, 1.0) * 65535.0).round() as i32;
         let ay = (ny.clamp(0.0, 1.0) * 65535.0).round() as i32;
-        send_inputs(&[mouse_input(ax, ay, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE)]);
+        send_inputs(&[mouse_input(
+            ax,
+            ay,
+            0,
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+        )]);
     }
 
     pub fn mouse_button(button: &str, action: &str) {
@@ -402,7 +415,10 @@ mod imp {
                 mouse_input(0, 0, 0, down_flag),
                 mouse_input(0, 0, 0, up_flag),
             ]),
-            _ => send_inputs(&[mouse_input(0, 0, 0, down_flag), mouse_input(0, 0, 0, up_flag)]),
+            _ => send_inputs(&[
+                mouse_input(0, 0, 0, down_flag),
+                mouse_input(0, 0, 0, up_flag),
+            ]),
         }
     }
 
@@ -583,7 +599,8 @@ mod imp {
                             && len > 0
                         {
                             let full = String::from_utf16_lossy(&buf[..len as usize]);
-                            if let Some(exe) = Path::new(&full).file_name().and_then(|n| n.to_str()) {
+                            if let Some(exe) = Path::new(&full).file_name().and_then(|n| n.to_str())
+                            {
                                 meta.owner_exe = Some(exe.to_string());
                             }
                         }
@@ -661,7 +678,11 @@ mod imp {
                 f_nc: 0,
                 f_wide: 1,
             };
-            copy_nonoverlapping(&header as *const DropFiles as *const u8, ptr as *mut u8, header_size);
+            copy_nonoverlapping(
+                &header as *const DropFiles as *const u8,
+                ptr as *mut u8,
+                header_size,
+            );
             copy_nonoverlapping(
                 wide_list.as_ptr() as *const u8,
                 (ptr as *mut u8).add(header_size),
@@ -835,9 +856,7 @@ mod imp {
         #[cfg(target_os = "macos")]
         {
             let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
-            let script = format!(
-                "tell application \"System Events\" to keystroke \"{escaped}\""
-            );
+            let script = format!("tell application \"System Events\" to keystroke \"{escaped}\"");
             let _ = Command::new("osascript").args(["-e", &script]).status();
         }
     }
@@ -846,8 +865,12 @@ mod imp {
         #[cfg(target_os = "macos")]
         {
             let cmd = match action {
-                "vol_up" => "set volume output volume ((output volume of (get volume settings)) + 6)",
-                "vol_down" => "set volume output volume ((output volume of (get volume settings)) - 6)",
+                "vol_up" => {
+                    "set volume output volume ((output volume of (get volume settings)) + 6)"
+                }
+                "vol_down" => {
+                    "set volume output volume ((output volume of (get volume settings)) - 6)"
+                }
                 "mute" => "set volume output muted not (output muted of (get volume settings))",
                 "next" => "tell application \"Music\" to next track",
                 "prev" | "previous" => "tell application \"Music\" to previous track",
