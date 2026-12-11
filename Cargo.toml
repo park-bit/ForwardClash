@@ -1,6 +1,6 @@
 [package]
 name = "forwardclash"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Local phone and PC continuity hub: notifications, messages, calls, photos, clipboard, files, remote deck, and screen mirroring"
 repository = "https://github.com/park-bit/ForwardClash"

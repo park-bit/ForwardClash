@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "0.5.1"
 #endif
 
 [Setup]
@@ -41,7 +41,7 @@ Name: "{usersendto}\ForwardClash Phone"; Filename: "{app}\ForwardClash.exe"; Par
 Name: "{autodesktop}\ForwardClash"; Filename: "{app}\ForwardClash.exe"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ForwardClash"; ValueData: """{app}\ForwardClash.exe"""; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ForwardClash"; ValueData: """{app}\ForwardClash.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
 Filename: "{app}\ForwardClash.exe"; Description: "Launch ForwardClash"; Flags: nowait postinstall skipifsilent
