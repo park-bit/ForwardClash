@@ -112,7 +112,9 @@ pub fn extract_entities(text: &str) -> ClipEntities {
         }
 
         if out.tracking.is_none() {
-            let upper = clean.to_ascii_uppercase();
+            let upper = clean
+                .trim_matches(|c: char| !c.is_ascii_alphanumeric())
+                .to_ascii_uppercase();
             if upper.starts_with("1Z")
                 && upper.len() == 18
                 && upper.chars().all(|c| c.is_ascii_alphanumeric())
