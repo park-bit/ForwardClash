@@ -8,7 +8,10 @@ use serde_json::{json, Value};
 use tiny_http::Request;
 
 use crate::state::{DeckTile, RpcResult, TriggerRule};
-use crate::{doctor, fail, header_val, localsend, mirror, ok_json, platform, query, read_json, reply, App, Reply};
+use crate::{
+    doctor, fail, header_val, localsend, mirror, ok_json, platform, query, read_json, reply, App,
+    Reply,
+};
 
 fn desktop_notify(title: &str, body: &str) {
     #[cfg(windows)]
@@ -100,7 +103,11 @@ pub fn handoff(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");
     };
-    let Some(url) = body["url"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(url) = body["url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
         return fail(400, "missing url");
     };
     let direction = body["target"].as_str().unwrap_or("phone");
@@ -118,7 +125,8 @@ pub fn handoff(app: &App, req: &mut Request) -> Reply {
         let dev = body["deviceId"].as_str().unwrap_or("*");
         let has_paired = app.devices.snapshot().iter().any(|d| d.paired);
         if has_paired {
-            app.state.enqueue_command(dev, "link.open", json!({ "url": url }));
+            app.state
+                .enqueue_command(dev, "link.open", json!({ "url": url }));
         } else {
             app.state
                 .enqueue_offline(dev, "link", url, json!({ "url": url }));
@@ -211,7 +219,11 @@ pub fn get_messages_thread(app: &App, url: &str) -> Reply {
         (!device_id.is_empty()).then_some(device_id.as_str()),
     );
     if !thread_id.is_empty() && snap["messages"].as_array().is_none_or(Vec::is_empty) {
-        let target_dev = if device_id.is_empty() { "*" } else { &device_id };
+        let target_dev = if device_id.is_empty() {
+            "*"
+        } else {
+            &device_id
+        };
         if let RpcResult::Json(v) = app.state.call_phone_rpc(
             target_dev,
             "sms.thread",
@@ -247,7 +259,8 @@ pub fn send_message_action(app: &App, req: &mut Request) -> Reply {
             .or_else(|| body["name"].as_str())
             .unwrap_or("Contact");
         let text = body["text"].as_str().unwrap_or("");
-        app.state.add_timeline("sms", "PC", &format!("To {to}"), text, "");
+        app.state
+            .add_timeline("sms", "PC", &format!("To {to}"), text, "");
     }
     ok_json(json!({ "ok": true, "id": id }))
 }
@@ -277,7 +290,10 @@ pub fn post_calls(app: &App, req: &mut Request) -> Reply {
         }
     }
 
-    if let Some(media_act) = app.state.update_calls(&dev_id, &dev_name, active, logs, contacts) {
+    if let Some(media_act) = app
+        .state
+        .update_calls(&dev_id, &dev_name, active, logs, contacts)
+    {
         if media_act == "pause" || media_act == "resume" {
             platform::media_action("play_pause");
         }
@@ -369,7 +385,9 @@ pub fn media_cmd(app: &App, req: &mut Request) -> Reply {
 
 pub fn phone_apps(app: &App, url: &str) -> Reply {
     let dev = query(url, "deviceId").unwrap_or_default();
-    let cached = app.state.phone_apps_list((!dev.is_empty()).then_some(dev.as_str()));
+    let cached = app
+        .state
+        .phone_apps_list((!dev.is_empty()).then_some(dev.as_str()));
     if !cached.is_empty() && query(url, "refresh").as_deref() != Some("1") {
         return ok_json(json!({ "apps": cached }));
     }
@@ -382,10 +400,8 @@ pub fn phone_apps(app: &App, url: &str) -> Reply {
         })
         .collect();
     if !mapped.is_empty() {
-        app.state.update_phone_apps(
-            if dev.is_empty() { "adb" } else { &dev },
-            mapped.clone(),
-        );
+        app.state
+            .update_phone_apps(if dev.is_empty() { "adb" } else { &dev }, mapped.clone());
     }
     ok_json(json!({ "apps": mapped }))
 }
@@ -419,9 +435,11 @@ pub fn phone_rpc_reply(app: &App, req: &mut Request) -> Reply {
         return fail(400, "missing rpcId");
     };
     let ok = if let Some(err) = body["error"].as_str() {
-        app.state.complete_phone_rpc(rpc_id, RpcResult::Error(err.into()))
+        app.state
+            .complete_phone_rpc(rpc_id, RpcResult::Error(err.into()))
     } else {
-        app.state.complete_phone_rpc(rpc_id, RpcResult::Json(body["result"].clone()))
+        app.state
+            .complete_phone_rpc(rpc_id, RpcResult::Json(body["result"].clone()))
     };
     ok_json(json!({ "ok": ok }))
 }
@@ -441,9 +459,13 @@ pub fn phone_rpc_blob(app: &App, req: &mut Request, url: &str) -> Reply {
     {
         return fail(400, "read failed");
     }
-    let ok = app
-        .state
-        .complete_phone_rpc(&rpc_id, RpcResult::Blob { content_type, bytes });
+    let ok = app.state.complete_phone_rpc(
+        &rpc_id,
+        RpcResult::Blob {
+            content_type,
+            bytes,
+        },
+    );
     ok_json(json!({ "ok": ok }))
 }
 
@@ -453,7 +475,10 @@ fn rpc_json_or_err(app: &App, dev: &str, op: &str, params: Value) -> Reply {
         .call_phone_rpc(dev, op, params, Duration::from_secs(9))
     {
         RpcResult::Json(v) => ok_json(v),
-        RpcResult::Blob { content_type, bytes } => reply(200, &content_type, bytes),
+        RpcResult::Blob {
+            content_type,
+            bytes,
+        } => reply(200, &content_type, bytes),
         RpcResult::Error(e) => fail(502, &e),
     }
 }
@@ -464,7 +489,12 @@ pub fn phone_photos(app: &App, url: &str) -> Reply {
     let limit = query(url, "limit")
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(60);
-    rpc_json_or_err(app, &dev, "photos.list", json!({ "album": album, "limit": limit }))
+    rpc_json_or_err(
+        app,
+        &dev,
+        "photos.list",
+        json!({ "album": album, "limit": limit }),
+    )
 }
 
 pub fn phone_photo_thumb(app: &App, url: &str) -> Reply {
@@ -703,7 +733,9 @@ pub fn add_queue(app: &App, req: &mut Request) -> Reply {
     let dev = body["deviceId"].as_str().unwrap_or("*");
     let kind = body["kind"].as_str().unwrap_or("clip");
     let title = body["title"].as_str().unwrap_or("Queued item");
-    let id = app.state.enqueue_offline(dev, kind, title, body["payload"].clone());
+    let id = app
+        .state
+        .enqueue_offline(dev, kind, title, body["payload"].clone());
     ok_json(json!({ "ok": true, "id": id }))
 }
 

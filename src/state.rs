@@ -72,14 +72,32 @@ pub fn extract_entities(text: &str) -> ClipEntities {
     .any(|kw| lower.contains(kw));
 
     for token in trimmed.split_whitespace() {
-        let clean = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != ':' && c != '/' && c != '.' && c != '@' && c != '+' && c != '?' && c != '=' && c != '&' && c != '#');
+        let clean = token.trim_matches(|c: char| {
+            !c.is_ascii_alphanumeric()
+                && c != '-'
+                && c != ':'
+                && c != '/'
+                && c != '.'
+                && c != '@'
+                && c != '+'
+                && c != '?'
+                && c != '='
+                && c != '&'
+                && c != '#'
+        });
         if clean.starts_with("https://") || clean.starts_with("http://") {
-            let url = clean.trim_end_matches(|c: char| matches!(c, '.' | ',' | ')' | ']' | ';' | '!' | '?'));
+            let url = clean
+                .trim_end_matches(|c: char| matches!(c, '.' | ',' | ')' | ']' | ';' | '!' | '?'));
             if url.len() > 10 && !out.urls.contains(&url.to_string()) {
                 out.urls.push(url.to_string());
             }
-        } else if clean.contains('@') && clean.contains('.') && !clean.starts_with('@') && !clean.ends_with('@') {
-            let email = clean.trim_matches(|c: char| matches!(c, ',' | ';' | '<' | '>' | '(' | ')'));
+        } else if clean.contains('@')
+            && clean.contains('.')
+            && !clean.starts_with('@')
+            && !clean.ends_with('@')
+        {
+            let email =
+                clean.trim_matches(|c: char| matches!(c, ',' | ';' | '<' | '>' | '(' | ')'));
             if !out.emails.contains(&email.to_string()) {
                 out.emails.push(email.to_string());
             }
@@ -389,18 +407,42 @@ impl DevicePermissions {
     }
 
     pub fn apply_json(&mut self, v: &Value) {
-        if let Some(b) = v["clipboard"].as_bool() { self.clipboard = b; }
-        if let Some(b) = v["files"].as_bool() { self.files = b; }
-        if let Some(b) = v["photos"].as_bool() { self.photos = b; }
-        if let Some(b) = v["notifications"].as_bool() { self.notifications = b; }
-        if let Some(b) = v["messages"].as_bool() { self.messages = b; }
-        if let Some(b) = v["calls"].as_bool() { self.calls = b; }
-        if let Some(b) = v["contacts"].as_bool() { self.contacts = b; }
-        if let Some(b) = v["media"].as_bool() { self.media = b; }
-        if let Some(b) = v["storage"].as_bool() { self.storage = b; }
-        if let Some(b) = v["remoteInput"].as_bool() { self.remote_input = b; }
-        if let Some(b) = v["commands"].as_bool() { self.commands = b; }
-        if let Some(b) = v["cameraMic"].as_bool() { self.camera_mic = b; }
+        if let Some(b) = v["clipboard"].as_bool() {
+            self.clipboard = b;
+        }
+        if let Some(b) = v["files"].as_bool() {
+            self.files = b;
+        }
+        if let Some(b) = v["photos"].as_bool() {
+            self.photos = b;
+        }
+        if let Some(b) = v["notifications"].as_bool() {
+            self.notifications = b;
+        }
+        if let Some(b) = v["messages"].as_bool() {
+            self.messages = b;
+        }
+        if let Some(b) = v["calls"].as_bool() {
+            self.calls = b;
+        }
+        if let Some(b) = v["contacts"].as_bool() {
+            self.contacts = b;
+        }
+        if let Some(b) = v["media"].as_bool() {
+            self.media = b;
+        }
+        if let Some(b) = v["storage"].as_bool() {
+            self.storage = b;
+        }
+        if let Some(b) = v["remoteInput"].as_bool() {
+            self.remote_input = b;
+        }
+        if let Some(b) = v["commands"].as_bool() {
+            self.commands = b;
+        }
+        if let Some(b) = v["cameraMic"].as_bool() {
+            self.camera_mic = b;
+        }
     }
 }
 
@@ -522,15 +564,69 @@ impl DeckTile {
 
 pub fn default_deck_tiles() -> Vec<DeckTile> {
     vec![
-        DeckTile { id: "play".into(), label: "Play / Pause".into(), category: "Media".into(), action: "media".into(), arg: "play_pause".into() },
-        DeckTile { id: "prev".into(), label: "Previous".into(), category: "Media".into(), action: "media".into(), arg: "prev".into() },
-        DeckTile { id: "next".into(), label: "Next".into(), category: "Media".into(), action: "media".into(), arg: "next".into() },
-        DeckTile { id: "mute".into(), label: "Mute PC".into(), category: "Audio".into(), action: "media".into(), arg: "mute".into() },
-        DeckTile { id: "vup".into(), label: "Volume +".into(), category: "Audio".into(), action: "media".into(), arg: "vol_up".into() },
-        DeckTile { id: "vdn".into(), label: "Volume -".into(), category: "Audio".into(), action: "media".into(), arg: "vol_down".into() },
-        DeckTile { id: "copy".into(), label: "Copy (Ctrl+C)".into(), category: "Shortcut".into(), action: "key".into(), arg: "ctrl+C".into() },
-        DeckTile { id: "paste".into(), label: "Paste (Ctrl+V)".into(), category: "Shortcut".into(), action: "key".into(), arg: "ctrl+V".into() },
-        DeckTile { id: "lock".into(), label: "Lock PC".into(), category: "Power".into(), action: "power".into(), arg: "lock".into() },
+        DeckTile {
+            id: "play".into(),
+            label: "Play / Pause".into(),
+            category: "Media".into(),
+            action: "media".into(),
+            arg: "play_pause".into(),
+        },
+        DeckTile {
+            id: "prev".into(),
+            label: "Previous".into(),
+            category: "Media".into(),
+            action: "media".into(),
+            arg: "prev".into(),
+        },
+        DeckTile {
+            id: "next".into(),
+            label: "Next".into(),
+            category: "Media".into(),
+            action: "media".into(),
+            arg: "next".into(),
+        },
+        DeckTile {
+            id: "mute".into(),
+            label: "Mute PC".into(),
+            category: "Audio".into(),
+            action: "media".into(),
+            arg: "mute".into(),
+        },
+        DeckTile {
+            id: "vup".into(),
+            label: "Volume +".into(),
+            category: "Audio".into(),
+            action: "media".into(),
+            arg: "vol_up".into(),
+        },
+        DeckTile {
+            id: "vdn".into(),
+            label: "Volume -".into(),
+            category: "Audio".into(),
+            action: "media".into(),
+            arg: "vol_down".into(),
+        },
+        DeckTile {
+            id: "copy".into(),
+            label: "Copy (Ctrl+C)".into(),
+            category: "Shortcut".into(),
+            action: "key".into(),
+            arg: "ctrl+C".into(),
+        },
+        DeckTile {
+            id: "paste".into(),
+            label: "Paste (Ctrl+V)".into(),
+            category: "Shortcut".into(),
+            action: "key".into(),
+            arg: "ctrl+V".into(),
+        },
+        DeckTile {
+            id: "lock".into(),
+            label: "Lock PC".into(),
+            category: "Power".into(),
+            action: "power".into(),
+            arg: "lock".into(),
+        },
     ]
 }
 
@@ -670,7 +766,10 @@ impl PhoneCommand {
 #[derive(Clone, Debug)]
 pub enum RpcResult {
     Json(Value),
-    Blob { content_type: String, bytes: Vec<u8> },
+    Blob {
+        content_type: String,
+        bytes: Vec<u8>,
+    },
     Error(String),
 }
 
@@ -935,7 +1034,11 @@ impl StateHub {
             entities,
         };
         g.clip_history.insert(0, entry.clone());
-        prune_clip_history(&mut g.clip_history, g.prefs.clipboard_max_items, g.prefs.clipboard_retention_days);
+        prune_clip_history(
+            &mut g.clip_history,
+            g.prefs.clipboard_max_items,
+            g.prefs.clipboard_retention_days,
+        );
         let serialized = Value::Array(g.clip_history.iter().map(ClipEntry::to_json).collect());
         let tl_title = if kind == "image" {
             "Clipboard image".into()
@@ -973,7 +1076,11 @@ impl StateHub {
         let days = g.prefs.clipboard_retention_days;
         prune_clip_history(&mut g.clip_history, max_items, days);
         let mut items = g.clip_history.clone();
-        items.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.created_at.cmp(&a.created_at)));
+        items.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then(b.created_at.cmp(&a.created_at))
+        });
         items.iter().map(ClipEntry::to_json).collect()
     }
 
@@ -1058,7 +1165,10 @@ impl StateHub {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.timeline.clear();
         drop(g);
-        let _ = write_json_file(&self.data_dir.join("fc_timeline.json"), &Value::Array(Vec::new()));
+        let _ = write_json_file(
+            &self.data_dir.join("fc_timeline.json"),
+            &Value::Array(Vec::new()),
+        );
     }
 
     pub fn deck_tiles(&self) -> Vec<Value> {
@@ -1105,7 +1215,12 @@ impl StateHub {
         let _ = write_json_file(&self.data_dir.join("fc_rules.json"), &serialized);
     }
 
-    pub fn update_telemetry(&self, device_id: &str, device_name: &str, payload: &Value) -> Option<(String, String)> {
+    pub fn update_telemetry(
+        &self,
+        device_id: &str,
+        device_name: &str,
+        payload: &Value,
+    ) -> Option<(String, String)> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut doc = payload.clone();
         if let Some(obj) = doc.as_object_mut() {
@@ -1117,7 +1232,11 @@ impl StateHub {
 
         let battery = payload["battery"].as_i64().unwrap_or(100);
         let charging = payload["charging"].as_bool().unwrap_or(false);
-        let low_rule = g.rules.iter().find(|r| r.enabled && r.trigger == "battery_low").cloned();
+        let low_rule = g
+            .rules
+            .iter()
+            .find(|r| r.enabled && r.trigger == "battery_low")
+            .cloned();
         if let Some(rule) = low_rule {
             if !charging && battery > 0 && battery <= rule.threshold {
                 let last = g.low_bat_alerted.get(device_id).copied().unwrap_or(0);
@@ -1142,7 +1261,12 @@ impl StateHub {
             .clone()
     }
 
-    pub fn update_notifications(&self, device_id: &str, device_name: &str, items: &[Value]) -> Option<(String, String)> {
+    pub fn update_notifications(
+        &self,
+        device_id: &str,
+        device_name: &str,
+        items: &[Value],
+    ) -> Option<(String, String)> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let prev = g.notifications.get(device_id).cloned().unwrap_or_default();
         let prev_keys: Vec<String> = prev
@@ -1246,7 +1370,11 @@ impl StateHub {
             .flat_map(|(_, v)| v.iter().cloned())
             .collect();
         let messages = match (device_id, thread_id) {
-            (Some(d), Some(t)) => g.thread_msgs.get(&format!("{d}:{t}")).cloned().unwrap_or_default(),
+            (Some(d), Some(t)) => g
+                .thread_msgs
+                .get(&format!("{d}:{t}"))
+                .cloned()
+                .unwrap_or_default(),
             (_, Some(t)) => g
                 .thread_msgs
                 .iter()
@@ -1276,10 +1404,12 @@ impl StateHub {
                 obj.insert("deviceName".into(), json!(device_name));
             }
             let state = call["state"].as_str().unwrap_or("idle");
-            let silent_ignored = call["quiet"].as_bool().unwrap_or(false) && g.prefs.quiet_calls_ignored;
+            let silent_ignored =
+                call["quiet"].as_bool().unwrap_or(false) && g.prefs.quiet_calls_ignored;
             let should_pause = g.prefs.media_during_call == "pause" && !silent_ignored;
 
-            if (state == "ringing" || state == "offhook") && should_pause && !g.media_paused_by_call {
+            if (state == "ringing" || state == "offhook") && should_pause && !g.media_paused_by_call
+            {
                 g.media_paused_by_call = true;
                 media_action = Some("pause".into());
             } else if state == "idle" && g.media_paused_by_call {
@@ -1349,7 +1479,11 @@ impl StateHub {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             g.commands.push(PhoneCommand {
                 id,
-                target_device: if target_device.is_empty() { "*".into() } else { target_device.into() },
+                target_device: if target_device.is_empty() {
+                    "*".into()
+                } else {
+                    target_device.into()
+                },
                 op: op.into(),
                 params,
                 created_at: now_unix(),
@@ -1568,7 +1702,13 @@ impl StateHub {
     }
 
     /// Issues an RPC command to a connected phone and waits synchronously for its reply.
-    pub fn call_phone_rpc(&self, device_id: &str, op: &str, params: Value, timeout: Duration) -> RpcResult {
+    pub fn call_phone_rpc(
+        &self,
+        device_id: &str,
+        op: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> RpcResult {
         let rpc_id = format!("rpc-{}", self.alloc_id());
         let waiter = Arc::new((Mutex::new(PendingRpc { result: None }), Condvar::new()));
         {
@@ -1684,9 +1824,7 @@ fn write_json_file(path: &Path, val: &Value) -> std::io::Result<()> {
     }
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, val.to_string())?;
-    let _ = fs::rename(&tmp, path).or_else(|_| {
-        fs::write(path, val.to_string())
-    });
+    let _ = fs::rename(&tmp, path).or_else(|_| fs::write(path, val.to_string()));
     let _ = fs::remove_file(&tmp);
     Ok(())
 }
@@ -1700,7 +1838,9 @@ mod tests {
         let e1 = extract_entities("Your sign-in verification code is 482910. Valid for 5m.");
         assert_eq!(e1.otp.as_deref(), Some("482910"));
 
-        let e2 = extract_entities("Order shipped: https://example.com/track and UPS 1Z999AA10123456784.");
+        let e2 = extract_entities(
+            "Order shipped: https://example.com/track and UPS 1Z999AA10123456784.",
+        );
         assert_eq!(e2.urls, vec!["https://example.com/track"]);
         assert_eq!(e2.tracking.as_deref(), Some("1Z999AA10123456784"));
 

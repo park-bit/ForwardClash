@@ -29,7 +29,8 @@ const ICON: &str = include_str!("icon.svg");
 const MANIFEST: &str = include_str!("manifest.webmanifest");
 const DEFAULT_PORT: u16 = 8765;
 const MAX_JSON: u64 = 2 * 1024 * 1024;
-const CSP: &str = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+const CSP: &str =
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
 script-src 'self' 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; \
 form-action 'none'; frame-ancestors 'none'";
 
@@ -245,8 +246,14 @@ fn handle(app: &App, mut req: Request) {
 
     let response = match (req.method().clone(), path) {
         (Method::Get, "/") => reply(200, "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
-        (Method::Get, "/app.css") => reply(200, "text/css; charset=utf-8", APP_CSS.as_bytes().to_vec()),
-        (Method::Get, "/app.js") => reply(200, "application/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()),
+        (Method::Get, "/app.css") => {
+            reply(200, "text/css; charset=utf-8", APP_CSS.as_bytes().to_vec())
+        }
+        (Method::Get, "/app.js") => reply(
+            200,
+            "application/javascript; charset=utf-8",
+            APP_JS.as_bytes().to_vec(),
+        ),
         (Method::Get, "/icon.svg") | (Method::Get, "/favicon.svg") => {
             reply(200, "image/svg+xml", ICON.as_bytes().to_vec())
         }
@@ -313,14 +320,14 @@ fn handle(app: &App, mut req: Request) {
                 (Method::Post, "/api/permissions") => hub::set_permissions(app, &mut req),
                 (Method::Post, "/api/handoff") => hub::handoff(app, &mut req),
                 (Method::Post, "/api/phone/telemetry") => hub::post_telemetry(app, &mut req),
-                (Method::Post, "/api/phone/notifications") => hub::post_notifications(app, &mut req),
+                (Method::Post, "/api/phone/notifications") => {
+                    hub::post_notifications(app, &mut req)
+                }
                 (Method::Post, "/api/phone/notifications/action") => {
                     hub::notification_action(app, &mut req)
                 }
                 (Method::Post, "/api/phone/messages") => hub::post_messages(app, &mut req),
-                (Method::Get, "/api/phone/messages/thread") => {
-                    hub::get_messages_thread(app, &url)
-                }
+                (Method::Get, "/api/phone/messages/thread") => hub::get_messages_thread(app, &url),
                 (Method::Post, "/api/phone/messages/send") => {
                     hub::send_message_action(app, &mut req)
                 }
