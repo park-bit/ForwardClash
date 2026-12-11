@@ -125,10 +125,41 @@ jobs:
           path: android/build/ForwardClashSync.apk
           if-no-files-found: error
 
+  macos:
+    name: macOS release build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --locked --release
+
+      - name: Build
+        run: |
+          cargo build --locked --release
+          mkdir -p dist
+          cp target/release/forwardclash dist/forwardclash
+          tar -czf dist/ForwardClash-macos.tar.gz -C dist forwardclash
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: ForwardClash-macos
+          path: dist/ForwardClash-macos.tar.gz
+          if-no-files-found: error
+
   release:
     name: Attach build to GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, android]
+    needs: [windows, android, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -143,6 +174,12 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           name: ForwardClashSync-android
+          path: dist
+
+      - name: Download macOS build
+        uses: actions/download-artifact@v5
+        with:
+          name: ForwardClash-macos
           path: dist
 
       - name: Combined checksums
@@ -161,6 +198,7 @@ jobs:
             dist/ForwardClash.exe
             dist/ForwardClash-Setup-x64.exe
             dist/ForwardClash-windows-x64.zip
+            dist/ForwardClash-macos.tar.gz
             dist/ForwardClashSync.apk
             dist/SHA256SUMS.txt
           generate_release_notes: true

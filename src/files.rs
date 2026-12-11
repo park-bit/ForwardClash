@@ -1,12 +1,12 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::json;
 use tiny_http::{Request, Response};
 
-use crate::{fail, header, headers, ok_json, query, App, Reply};
+use crate::{fail, header, header_val, headers, ok_json, platform, query, read_json, App, Reply};
 
 /// Reduce a client-supplied name to a plain file name that is safe on Windows too.
 pub fn safe_name(name: &str) -> String {
@@ -43,6 +43,22 @@ pub fn safe_name(name: &str) -> String {
     }
 }
 
+/// Sanitizes an optional relative subpath (`dir/sub/file.txt`) into safe path segments.
+pub fn safe_rel_path(rel: &str) -> PathBuf {
+    let mut out = PathBuf::new();
+    for seg in rel.split(['/', '\\']).take(10) {
+        let s = seg.trim();
+        if s.is_empty() || s == "." || s == ".." {
+            continue;
+        }
+        out.push(safe_name(s));
+    }
+    if out.as_os_str().is_empty() {
+        out.push("file");
+    }
+    out
+}
+
 /// First unused path: name.ext, name (1).ext, ...
 fn free_path(dir: &Path, name: &str) -> PathBuf {
     let p = Path::new(name);
@@ -63,36 +79,75 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
         .unwrap()
 }
 
-pub fn list(app: &App) -> Reply {
-    let files: Vec<_> = match fs::read_dir(&app.outbox) {
-        Ok(entries) => entries
-            .flatten()
-            .filter_map(|entry| {
-                let meta = entry.metadata().ok()?;
-                if !meta.is_file() {
-                    return None;
-                }
-                Some(json!({
-                    "name": entry.file_name().to_string_lossy(),
-                    "size": meta.len()
-                }))
-            })
-            .collect(),
-        Err(_) => Vec::new(),
+fn list_dir_files(root: &Path, rel: &Path, depth: usize, out: &mut Vec<serde_json::Value>) {
+    if depth > 4 || out.len() >= 400 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root.join(rel)) else {
+        return;
     };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let child_rel = if rel.as_os_str().is_empty() {
+            PathBuf::from(&name)
+        } else {
+            rel.join(&name)
+        };
+        if meta.is_dir() {
+            list_dir_files(root, &child_rel, depth + 1, out);
+        } else if meta.is_file() {
+            let rel_str = child_rel.to_string_lossy().replace('\\', "/");
+            out.push(json!({
+                "name": rel_str,
+                "size": meta.len(),
+            }));
+        }
+    }
+}
+
+pub fn list(app: &App) -> Reply {
+    let mut files = Vec::new();
+    list_dir_files(&app.outbox, Path::new(""), 0, &mut files);
     ok_json(json!(files))
+}
+
+pub fn list_all(app: &App) -> Reply {
+    let mut outbox = Vec::new();
+    let mut inbox = Vec::new();
+    list_dir_files(&app.outbox, Path::new(""), 0, &mut outbox);
+    list_dir_files(&app.inbox, Path::new(""), 0, &mut inbox);
+    ok_json(json!({
+        "outbox": outbox,
+        "inbox": inbox,
+        "outboxDir": app.outbox.to_string_lossy(),
+        "inboxDir": app.inbox.to_string_lossy(),
+        "localSend": app.localsend.list(),
+    }))
 }
 
 pub fn download(app: &App, url: &str) -> Reply {
     let Some(name) = query(url, "name") else {
         return fail(400, "missing name");
     };
-    // only exact names that exist directly inside the send folder
-    if name.is_empty() || name.contains(['/', '\\']) || name == ".." {
-        return fail(400, "bad name");
-    }
-    let path = app.outbox.join(&name);
-    let Ok(file) = File::open(&path) else {
+    let box_kind = query(url, "box").unwrap_or_default();
+    let base_dir = if box_kind == "inbox" {
+        &app.inbox
+    } else {
+        &app.outbox
+    };
+    let rel = safe_rel_path(&name);
+    let path = base_dir.join(&rel);
+    stream_file_download(&path, &rel.to_string_lossy())
+}
+
+fn stream_file_download(path: &Path, display_name: &str) -> Reply {
+    let Ok(file) = File::open(path) else {
         return fail(404, "not found");
     };
     let Ok(meta) = file.metadata() else {
@@ -101,9 +156,23 @@ pub fn download(app: &App, url: &str) -> Reply {
     if !meta.is_file() {
         return fail(404, "not found");
     }
-    let encoded = utf8_percent_encode(&name, NON_ALPHANUMERIC);
+    let clean_name = display_name.rsplit(['/', '\\']).next().unwrap_or("file");
+    let encoded = utf8_percent_encode(clean_name, NON_ALPHANUMERIC);
     let disposition = format!("attachment; filename*=UTF-8''{encoded}");
-    let mut response_headers = headers("application/octet-stream");
+    let content_type = if clean_name.to_ascii_lowercase().ends_with(".m4a") {
+        "audio/mp4"
+    } else if clean_name.to_ascii_lowercase().ends_with(".wav") {
+        "audio/wav"
+    } else if clean_name.to_ascii_lowercase().ends_with(".png") {
+        "image/png"
+    } else if clean_name.to_ascii_lowercase().ends_with(".jpg")
+        || clean_name.to_ascii_lowercase().ends_with(".jpeg")
+    {
+        "image/jpeg"
+    } else {
+        "application/octet-stream"
+    };
+    let mut response_headers = headers(content_type);
     response_headers.push(header("Content-Disposition", &disposition));
     Response::new(
         200.into(),
@@ -114,42 +183,395 @@ pub fn download(app: &App, url: &str) -> Reply {
     )
 }
 
-/// Streams the request body straight to disk, so a 4 GB video costs no extra RAM.
+/// Streams the request body straight to disk, supporting optional resume offset and subfolders.
 pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
     let Some(expected) = req.body_length() else {
         return fail(411, "length required");
     };
-    let name = safe_name(&query(url, "name").unwrap_or_default());
+    let source = header_val(req, "X-Device-Name").unwrap_or_else(|| "Phone".into());
+    let raw_name = query(url, "name").unwrap_or_default();
+    let rel_dir = query(url, "dir").unwrap_or_default();
+    let offset = query(url, "offset")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let upload_id = query(url, "id").unwrap_or_default();
+    let is_final = query(url, "final")
+        .and_then(|s| s.parse::<bool>().ok())
+        .unwrap_or(true);
 
-    let mut n = 0;
-    let (part, mut file) = loop {
-        let part = app
-            .inbox
-            .join(format!(".upload-{}-{n}.part", std::process::id()));
-        match OpenOptions::new().write(true).create_new(true).open(&part) {
-            Ok(f) => break (part, f),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+    let name = safe_name(&raw_name);
+    let target_dir = if rel_dir.is_empty() {
+        app.inbox.clone()
+    } else {
+        app.inbox.join(safe_rel_path(&rel_dir))
+    };
+    let _ = fs::create_dir_all(&target_dir);
+
+    let (part, mut file) = if !upload_id.is_empty() && offset > 0 {
+        let part = target_dir.join(format!(".upload-{}.part", safe_name(&upload_id)));
+        match OpenOptions::new().write(true).open(&part) {
+            Ok(mut f) => {
+                if f.seek(SeekFrom::Start(offset)).is_err() {
+                    return fail(400, "invalid resume offset");
+                }
+                (part, f)
+            }
+            Err(_) => return fail(404, "resume session not found"),
+        }
+    } else if !upload_id.is_empty() {
+        let part = target_dir.join(format!(".upload-{}.part", safe_name(&upload_id)));
+        match OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&part)
+        {
+            Ok(f) => (part, f),
             Err(_) => return fail(500, "cannot write to received folder"),
         }
+    } else {
+        let mut n = 0;
+        loop {
+            let part = target_dir.join(format!(".upload-{}-{n}.part", std::process::id()));
+            match OpenOptions::new().write(true).create_new(true).open(&part) {
+                Ok(f) => break (part, f),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                Err(_) => return fail(500, "cannot write to received folder"),
+            }
+        }
     };
+
     let copied = std::io::copy(req.as_reader(), &mut file);
     drop(file);
     if !matches!(copied, Ok(c) if c == expected as u64) {
-        let _ = fs::remove_file(&part);
+        if upload_id.is_empty() {
+            let _ = fs::remove_file(&part);
+        }
         return fail(400, "transfer interrupted");
     }
-    let dest = free_path(&app.inbox, &name);
+
+    if !is_final {
+        let len = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        return ok_json(json!({ "partial": true, "written": len }));
+    }
+
+    let dest = free_path(&target_dir, &name);
     if fs::rename(&part, &dest).is_err() {
         let _ = fs::remove_file(&part);
         return fail(500, "could not save file");
     }
-    ok_json(json!({ "saved": dest.file_name().map(|f| f.to_string_lossy().into_owned()) }))
+
+    let saved_name = dest
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.clone());
+    let size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    app.state.add_timeline(
+        "file",
+        &source,
+        &saved_name,
+        &format!("Saved to inbox ({size} B)"),
+        &dest.to_string_lossy(),
+    );
+
+    let prefs = app.state.prefs();
+    if prefs.copy_received_files && size <= 25 * 1024 * 1024 {
+        let _ = platform::write_file_drops(std::slice::from_ref(&dest));
+    }
+
+    if query(url, "backup").as_deref() == Some("1") && !prefs.photo_backup_dir.is_empty() {
+        let backup_root = PathBuf::from(&prefs.photo_backup_dir);
+        let ym = month_bucket(crate::state::now_unix());
+        let ym_dir = backup_root.join(ym);
+        let _ = fs::create_dir_all(&ym_dir);
+        let backup_dest = free_path(&ym_dir, &saved_name);
+        let _ = fs::copy(&dest, backup_dest);
+    }
+
+    ok_json(json!({ "saved": saved_name, "size": size }))
+}
+
+/// Receives uploaded Continuity Camera / Scanner photos into Pictures + inbox, copying PNG to PC clipboard if desired.
+pub fn upload_camera(app: &App, req: &mut Request, url: &str) -> Reply {
+    let source = header_val(req, "X-Device-Name").unwrap_or_else(|| "Phone".into());
+    let mode = query(url, "mode").unwrap_or_else(|| "photo".into());
+    let copy_clip = query(url, "clip").as_deref() != Some("0");
+    let raw_name = query(url, "name").unwrap_or_else(|| format!("{mode}.jpg"));
+    let name = safe_name(&raw_name);
+    let dir = app.inbox.join("Camera");
+    let _ = fs::create_dir_all(&dir);
+    let dest = free_path(&dir, &name);
+
+    let mut bytes = Vec::new();
+    if req
+        .as_reader()
+        .take(32 * 1024 * 1024)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.is_empty()
+    {
+        return fail(400, "empty capture");
+    }
+    if fs::write(&dest, &bytes).is_err() {
+        return fail(500, "cannot save capture");
+    }
+    let saved = dest
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or(name);
+    let rel = format!("Camera/{saved}");
+    app.state.record_camera_capture(&saved, &source, &mode, &rel);
+    app.state.add_timeline(
+        "photo",
+        &source,
+        &saved,
+        &format!("Continuity Camera ({mode})"),
+        &dest.to_string_lossy(),
+    );
+    if copy_clip {
+        let _ = platform::write_file_drops(std::slice::from_ref(&dest));
+    }
+    ok_json(json!({ "saved": rel, "mode": mode }))
+}
+
+/// Receives voice notes from phone recorder into inbox/VoiceNotes.
+pub fn upload_voice(app: &App, req: &mut Request, url: &str) -> Reply {
+    let source = header_val(req, "X-Device-Name").unwrap_or_else(|| "Phone".into());
+    let duration_ms = query(url, "durationMs")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let raw_name = query(url, "name").unwrap_or_else(|| "voice-note.m4a".into());
+    let name = safe_name(&raw_name);
+    let dir = app.inbox.join("VoiceNotes");
+    let _ = fs::create_dir_all(&dir);
+    let dest = free_path(&dir, &name);
+
+    let mut file = match File::create(&dest) {
+        Ok(f) => f,
+        Err(_) => return fail(500, "cannot save voice note"),
+    };
+    if std::io::copy(req.as_reader(), &mut file).is_err() {
+        let _ = fs::remove_file(&dest);
+        return fail(400, "voice upload failed");
+    }
+    let saved = dest
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or(name);
+    let rel = format!("VoiceNotes/{saved}");
+    app.state.record_voice_note(&saved, &source, duration_ms, &rel);
+    app.state.add_timeline(
+        "voice",
+        &source,
+        &saved,
+        &format!("Voice recording ({}s)", duration_ms / 1000),
+        &dest.to_string_lossy(),
+    );
+    ok_json(json!({ "saved": rel, "durationMs": duration_ms }))
+}
+
+pub fn stage_paths_to_outbox(app: &App, paths: &[PathBuf]) -> usize {
+    let mut staged = 0usize;
+    let _ = fs::create_dir_all(&app.outbox);
+    for p in paths {
+        staged += copy_into_outbox(p, &app.outbox, 0);
+    }
+    if staged > 0 {
+        app.state.add_timeline(
+            "file",
+            "PC",
+            &format!("Staged {staged} file(s) for phone"),
+            &app.outbox.to_string_lossy(),
+            "",
+        );
+    }
+    staged
+}
+
+fn copy_into_outbox(src: &Path, dst_dir: &Path, depth: usize) -> usize {
+    if depth > 6 {
+        return 0;
+    }
+    let Ok(meta) = fs::metadata(src) else {
+        return 0;
+    };
+    let name = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(safe_name)
+        .unwrap_or_else(|| "item".into());
+    if meta.is_file() {
+        let dest = free_path(dst_dir, &name);
+        if fs::copy(src, &dest).is_ok() {
+            return 1;
+        }
+        return 0;
+    }
+    if meta.is_dir() {
+        let sub = dst_dir.join(&name);
+        if fs::create_dir_all(&sub).is_err() {
+            return 0;
+        }
+        let mut count = 0;
+        if let Ok(entries) = fs::read_dir(src) {
+            for e in entries.flatten().take(500) {
+                count += copy_into_outbox(&e.path(), &sub, depth + 1);
+            }
+        }
+        return count;
+    }
+    0
+}
+
+pub fn stage_outbox(app: &App, req: &mut Request) -> Reply {
+    let Some(body) = read_json(req) else {
+        return fail(400, "expected JSON");
+    };
+    let Some(arr) = body["paths"].as_array() else {
+        return fail(400, "missing paths array");
+    };
+    let paths: Vec<PathBuf> = arr
+        .iter()
+        .filter_map(|v| v.as_str())
+        .map(PathBuf::from)
+        .collect();
+    let staged = stage_paths_to_outbox(app, &paths);
+    ok_json(json!({ "staged": staged }))
+}
+
+pub fn delete_file(app: &App, req: &mut Request) -> Reply {
+    let Some(body) = read_json(req) else {
+        return fail(400, "expected JSON");
+    };
+    let Some(name) = body["name"].as_str() else {
+        return fail(400, "missing name");
+    };
+    let box_kind = body["box"].as_str().unwrap_or("outbox");
+    let root = if box_kind == "inbox" {
+        &app.inbox
+    } else {
+        &app.outbox
+    };
+    let target = root.join(safe_rel_path(name));
+    if fs::remove_file(&target).is_ok() {
+        ok_json(json!({ "ok": true }))
+    } else {
+        fail(404, "file not found")
+    }
+}
+
+pub fn browse_pc(app: &App, url: &str) -> Reply {
+    if !app.state.prefs().allow_pc_files {
+        return fail(
+            403,
+            "PC folder browsing is off. Enable 'Allow phone to browse PC files' in Settings.",
+        );
+    }
+    let home = dirs::home_dir().unwrap_or_else(|| app.data_dir.clone());
+    let req_path = query(url, "path").unwrap_or_default();
+    let target = if req_path.trim().is_empty() {
+        dirs::download_dir().unwrap_or_else(|| home.clone())
+    } else {
+        PathBuf::from(&req_path)
+    };
+    let Ok(canon_home) = fs::canonicalize(&home) else {
+        return fail(500, "home directory unavailable");
+    };
+    let Ok(canon_target) = fs::canonicalize(&target) else {
+        return fail(404, "folder not found");
+    };
+    if !canon_target.starts_with(&canon_home) {
+        return fail(403, "access restricted to user home directory");
+    }
+
+    let mut entries = Vec::new();
+    let Ok(read) = fs::read_dir(&canon_target) else {
+        return fail(403, "cannot read directory");
+    };
+    for entry in read.flatten().take(400) {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        entries.push(json!({
+            "name": name,
+            "path": entry.path().to_string_lossy(),
+            "isDir": meta.is_dir(),
+            "size": if meta.is_file() { meta.len() } else { 0 },
+        }));
+    }
+    entries.sort_by(|a, b| {
+        let da = a["isDir"].as_bool().unwrap_or(false);
+        let db = b["isDir"].as_bool().unwrap_or(false);
+        let na = a["name"].as_str().unwrap_or("").to_ascii_lowercase();
+        let nb = b["name"].as_str().unwrap_or("").to_ascii_lowercase();
+        db.cmp(&da).then(na.cmp(&nb))
+    });
+
+    let parent = canon_target
+        .parent()
+        .filter(|p| p.starts_with(&canon_home))
+        .map(|p| p.to_string_lossy().into_owned());
+    ok_json(json!({
+        "path": canon_target.to_string_lossy(),
+        "parent": parent,
+        "roots": [
+            { "label": "Downloads", "path": dirs::download_dir().unwrap_or_else(|| canon_home.clone()).to_string_lossy() },
+            { "label": "Documents", "path": dirs::document_dir().unwrap_or_else(|| canon_home.clone()).to_string_lossy() },
+            { "label": "Desktop", "path": dirs::desktop_dir().unwrap_or_else(|| canon_home.clone()).to_string_lossy() },
+            { "label": "Pictures", "path": dirs::picture_dir().unwrap_or_else(|| canon_home.clone()).to_string_lossy() },
+        ],
+        "entries": entries,
+    }))
+}
+
+pub fn download_pc_file(app: &App, url: &str) -> Reply {
+    if !app.state.prefs().allow_pc_files {
+        return fail(403, "PC folder browsing is off");
+    }
+    let Some(req_path) = query(url, "path") else {
+        return fail(400, "missing path");
+    };
+    let home = dirs::home_dir().unwrap_or_else(|| app.data_dir.clone());
+    let Ok(canon_home) = fs::canonicalize(&home) else {
+        return fail(500, "home directory unavailable");
+    };
+    let Ok(canon_target) = fs::canonicalize(PathBuf::from(&req_path)) else {
+        return fail(404, "file not found");
+    };
+    if !canon_target.starts_with(&canon_home) {
+        return fail(403, "access restricted to user home directory");
+    }
+    let display = canon_target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    stream_file_download(&canon_target, display)
+}
+
+fn month_bucket(unix_secs: u64) -> String {
+    // Civil date approximation accurate across 1970-2099 without adding chrono.
+    let days = (unix_secs / 86400) as i64;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{free_path, safe_name};
+    use super::{free_path, month_bucket, safe_name, safe_rel_path};
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn names_cannot_escape_the_folder() {
@@ -160,6 +582,20 @@ mod tests {
         assert_eq!(safe_name("CON.txt"), "_CON.txt");
         assert_eq!(safe_name("COM7.log"), "_COM7.log");
         assert_eq!(safe_name("फोटो.jpg"), "फोटो.jpg");
+    }
+
+    #[test]
+    fn rel_path_blocks_traversal() {
+        let p = safe_rel_path("../../Photos/Camera/img.jpg");
+        assert_eq!(p, Path::new("Photos").join("Camera").join("img.jpg"));
+    }
+
+    #[test]
+    fn month_bucket_formats_yyyy_mm() {
+        // 2026-12-12 UTC ~= 1797033600
+        let ym = month_bucket(1_797_033_600);
+        assert_eq!(ym.len(), 7);
+        assert!(ym.starts_with("202"));
     }
 
     #[test]

@@ -20,14 +20,14 @@ Unlike cloud messengers or multi-account sync tools, ForwardClash runs as a sing
 
 ## Operating Context
 
-- PC server and dark rounded-square system tray panel (`ForwardClash.exe`, auto-start on Windows enabled by default), serving the web companion UI (`src/page.html`) over local HTTP (TCP `8765`, UDP discovery `8766`).
-- Browser companion used on both desktop (`http://127.0.0.1:8765`, loopback auto-pair) and phone (`http://<lan-ip>:8765`, zero-hash request/approve pairing), plus optional Android companion app (`ForwardClashSync.apk`) with Quick Settings tiles (`Screen mirror`, `Send files`) and Android **Send to PC** share target.
+- PC server and dark rounded-square system tray panel (`ForwardClash.exe`, auto-start on Windows enabled by default), serving the web companion UI (`src/ui/index.html`, `src/ui/app.css`, `src/ui/app.js`) over local HTTP (TCP `8765`, UDP discovery `8766`).
+- Browser companion used on both desktop (`http://127.0.0.1:8765`, loopback auto-pair) and phone (`http://<lan-ip>:8765`, zero-hash request/approve pairing), plus optional Android companion app (`ForwardClashSync.apk`) with Quick Settings tiles (`Screen mirror`, `Send files`, `Send clipboard`) and Android **Send to PC** share target.
 - Desktop mirroring relies on `adb` and `scrcpy` on `PATH`.
 
 ## Capabilities and Constraints
 
-- Local Wi-Fi only (`HTTP` on trusted private networks); no cloud accounts, remote servers, or login walls.
-- Web companion (`src/page.html`) ships as a single self-contained HTML/CSS/JS asset embedded into the Rust binary via `include_str!` with strict CSP (`default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'`).
+- Local Wi-Fi, mobile hotspot, and USB ADB (`HTTP` on trusted local networks); no cloud accounts, remote servers, or login walls.
+- Web companion (`src/ui/`) ships embedded inside the single Rust binary via `include_str!` with strict CSP (`default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'`).
 - File transfers stream straight to `Downloads\ForwardClash\received` and serve from `Downloads\ForwardClash\send` without buffering large videos in RAM.
 - All UI copy and documentation avoid em/en dashes and keep a clean, direct technical tone.
 
@@ -37,7 +37,7 @@ Unlike cloud messengers or multi-account sync tools, ForwardClash runs as a sing
 
 ## Evidence on Hand
 
-- Working web companion in `src/page.html`, Windows tray UI in `src/tray.rs`, device discovery in `src/devices.rs`, Android companion in `android/`, and release pipeline in `.github/workflows/build.yml` (`v0.4.1`).
+- Working web companion in `src/ui/`, Windows tray UI in `src/tray.rs`, device discovery in `src/devices.rs`, Android companion in `android/`, and release pipeline in `.github/workflows/build.yml`.
 - No fabricated metrics, external user testimonials, or deployment claims.
 
 ## Product Principles

@@ -1,9 +1,15 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod cli;
 mod clip;
 mod devices;
+mod doctor;
 mod files;
+mod hub;
+mod localsend;
 mod mirror;
+mod platform;
+mod state;
 #[cfg(windows)]
 mod tray;
 
@@ -16,13 +22,15 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-const PAGE: &str = include_str!("page.html");
+const PAGE: &str = include_str!("ui/index.html");
+const APP_CSS: &str = include_str!("ui/app.css");
+const APP_JS: &str = include_str!("ui/app.js");
 const ICON: &str = include_str!("icon.svg");
 const MANIFEST: &str = include_str!("manifest.webmanifest");
 const DEFAULT_PORT: u16 = 8765;
 const MAX_JSON: u64 = 2 * 1024 * 1024;
-const CSP: &str = "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; \
-script-src 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; \
+const CSP: &str = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+script-src 'self' 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; \
 form-action 'none'; frame-ancestors 'none'";
 
 pub struct App {
@@ -36,6 +44,8 @@ pub struct App {
     pub data_dir: PathBuf,
     pub phone_ip: Mutex<Option<String>>,
     pub devices: devices::DeviceHub,
+    pub state: Arc<state::StateHub>,
+    pub localsend: Arc<localsend::LocalSendHub>,
 }
 
 impl App {
@@ -105,6 +115,13 @@ pub fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Reply {
 
 pub fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("valid header")
+}
+
+pub fn header_val(req: &Request, name: &str) -> Option<String> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str().to_string())
 }
 
 pub fn ok_json(v: Value) -> Reply {
@@ -228,6 +245,8 @@ fn handle(app: &App, mut req: Request) {
 
     let response = match (req.method().clone(), path) {
         (Method::Get, "/") => reply(200, "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
+        (Method::Get, "/app.css") => reply(200, "text/css; charset=utf-8", APP_CSS.as_bytes().to_vec()),
+        (Method::Get, "/app.js") => reply(200, "application/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()),
         (Method::Get, "/icon.svg") | (Method::Get, "/favicon.svg") => {
             reply(200, "image/svg+xml", ICON.as_bytes().to_vec())
         }
@@ -241,16 +260,8 @@ fn handle(app: &App, mut req: Request) {
         (Method::Get, "/api/pair/poll") => devices::poll_pair(app, &url),
         _ if !authorised(app, &req) => fail(401, "not paired - connect from PC or scan QR"),
         _ => {
-            let dev_name = req
-                .headers()
-                .iter()
-                .find(|h| h.field.equiv("X-Device-Name"))
-                .map(|h| h.value.as_str().to_string());
-            let dev_id = req
-                .headers()
-                .iter()
-                .find(|h| h.field.equiv("X-Device-Id"))
-                .map(|h| h.value.as_str().to_string());
+            let dev_name = header_val(&req, "X-Device-Name");
+            let dev_id = header_val(&req, "X-Device-Id");
             if let Some(addr) = req.remote_addr() {
                 let ip = addr.ip().to_string();
                 if !is_local_ip(&ip) {
@@ -266,11 +277,27 @@ fn handle(app: &App, mut req: Request) {
             match (req.method().clone(), path) {
                 (Method::Get, "/api/clip") => clip::get(app),
                 (Method::Get, "/api/clip/image") => clip::get_image(app),
+                (Method::Get, "/api/clip/thumb") => clip::get_thumb(app, &url),
+                (Method::Get, "/api/clip/history") => clip::history(app),
+                (Method::Get, "/api/clip/files") => clip::copied_files(),
                 (Method::Post, "/api/clip") => clip::set_text(app, &mut req),
                 (Method::Post, "/api/clip/image") => clip::set_image(app, &mut req),
+                (Method::Post, "/api/clip/pin") => clip::pin(app, &mut req),
+                (Method::Post, "/api/clip/delete") => clip::delete_history(app, &mut req),
+                (Method::Post, "/api/clip/copy-history") => clip::restore_history(app, &mut req),
+                (Method::Post, "/api/clip/files/stage") => clip::stage_copied_files(app),
                 (Method::Get, "/api/files") => files::list(app),
+                (Method::Get, "/api/files/all") => files::list_all(app),
                 (Method::Get, "/api/download") => files::download(app, &url),
                 (Method::Post, "/api/upload") => files::upload(app, &mut req, &url),
+                (Method::Post, "/api/outbox/stage") => files::stage_outbox(app, &mut req),
+                (Method::Post, "/api/files/delete") => files::delete_file(app, &mut req),
+                (Method::Post, "/api/camera/upload") => files::upload_camera(app, &mut req, &url),
+                (Method::Post, "/api/voice/upload") => files::upload_voice(app, &mut req, &url),
+                (Method::Get, "/api/pc/browse") => files::browse_pc(app, &url),
+                (Method::Get, "/api/pc/file") => files::download_pc_file(app, &url),
+                (Method::Get, "/api/pc/screen.png") => hub::pc_screen(app, &req, &url),
+                (Method::Post, "/api/pc/power") => hub::pc_power(app, &mut req),
                 (Method::Get, "/api/processes") => processes(app),
                 (Method::Get, "/api/devices") => devices::list_json(app),
                 (Method::Post, "/api/devices/connect") => devices::connect_http(app, &mut req),
@@ -279,6 +306,66 @@ fn handle(app: &App, mut req: Request) {
                 }
                 (Method::Post, "/api/devices/remove") => devices::remove_http(app, &mut req),
                 (Method::Post, "/api/mirror") => mirror::start(app, &mut req),
+                (Method::Get, "/api/overview") => hub::overview(app),
+                (Method::Get, "/api/prefs") => hub::get_prefs(app),
+                (Method::Post, "/api/prefs") => hub::set_prefs(app, &mut req),
+                (Method::Get, "/api/permissions") => hub::get_permissions(app),
+                (Method::Post, "/api/permissions") => hub::set_permissions(app, &mut req),
+                (Method::Post, "/api/handoff") => hub::handoff(app, &mut req),
+                (Method::Post, "/api/phone/telemetry") => hub::post_telemetry(app, &mut req),
+                (Method::Post, "/api/phone/notifications") => hub::post_notifications(app, &mut req),
+                (Method::Post, "/api/phone/notifications/action") => {
+                    hub::notification_action(app, &mut req)
+                }
+                (Method::Post, "/api/phone/messages") => hub::post_messages(app, &mut req),
+                (Method::Get, "/api/phone/messages/thread") => {
+                    hub::get_messages_thread(app, &url)
+                }
+                (Method::Post, "/api/phone/messages/send") => {
+                    hub::send_message_action(app, &mut req)
+                }
+                (Method::Post, "/api/phone/calls") => hub::post_calls(app, &mut req),
+                (Method::Post, "/api/phone/calls/action") => hub::call_action(app, &mut req),
+                (Method::Post, "/api/phone/ring") => hub::ring_phone(app, &mut req),
+                (Method::Post, "/api/phone/toggle") => hub::phone_toggle(app, &mut req),
+                (Method::Post, "/api/phone/type") => hub::phone_type(app, &mut req),
+                (Method::Post, "/api/phone/media") => hub::post_phone_media(app, &mut req),
+                (Method::Post, "/api/media/cmd") => hub::media_cmd(app, &mut req),
+                (Method::Get, "/api/phone/apps") => hub::phone_apps(app, &url),
+                (Method::Post, "/api/phone/apps") => hub::post_phone_apps(app, &mut req),
+                (Method::Get, "/api/phone/poll") => hub::phone_poll(app, &req, &url),
+                (Method::Post, "/api/phone/rpc/reply") => hub::phone_rpc_reply(app, &mut req),
+                (Method::Post, "/api/phone/rpc/blob") => hub::phone_rpc_blob(app, &mut req, &url),
+                (Method::Get, "/api/phone/photos") => hub::phone_photos(app, &url),
+                (Method::Get, "/api/phone/photo/thumb") => hub::phone_photo_thumb(app, &url),
+                (Method::Get, "/api/phone/photo/full") => hub::phone_photo_full(app, &url),
+                (Method::Post, "/api/phone/photo/action") => hub::phone_photo_action(app, &mut req),
+                (Method::Get, "/api/phone/storage") => hub::phone_storage_list(app, &url),
+                (Method::Get, "/api/phone/storage/download") => {
+                    hub::phone_storage_download(app, &url)
+                }
+                (Method::Post, "/api/phone/storage/action") => {
+                    hub::phone_storage_action(app, &mut req)
+                }
+                (Method::Post, "/api/remote/input") => hub::remote_input(app, &mut req),
+                (Method::Get, "/api/deck") => hub::get_deck(app),
+                (Method::Post, "/api/deck") => hub::set_deck(app, &mut req),
+                (Method::Post, "/api/deck/press") => hub::press_deck(app, &mut req),
+                (Method::Get, "/api/rules") => hub::get_rules(app),
+                (Method::Post, "/api/rules") => hub::set_rules(app, &mut req),
+                (Method::Get, "/api/timeline") => hub::list_timeline(app, &url),
+                (Method::Post, "/api/timeline/clear") => hub::clear_timeline(app),
+                (Method::Get, "/api/queue") => hub::get_queue(app),
+                (Method::Post, "/api/queue") => hub::add_queue(app, &mut req),
+                (Method::Post, "/api/queue/cancel") => hub::cancel_queue(app, &mut req),
+                (Method::Get, "/api/doctor") => hub::get_doctor(app),
+                (Method::Post, "/api/doctor/fix") => hub::doctor_fix(app, &mut req),
+                (Method::Get, "/api/tasks") => hub::list_tasks(app),
+                (Method::Post, "/api/tasks/notify") => hub::task_notify(app, &mut req),
+                (Method::Post, "/api/camera/request") => hub::camera_request(app, &mut req),
+                (Method::Post, "/api/webcam/frame") => hub::post_webcam_frame(app, &mut req),
+                (Method::Get, "/api/webcam/frame.jpg") => hub::get_webcam_frame(app),
+                (Method::Post, "/api/localsend/send") => hub::localsend_send(app, &mut req),
                 _ => fail(404, "not found"),
             }
         }
@@ -441,6 +528,10 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .unwrap_or_else(|| ".".into())
         .join("ForwardClash");
     let (token, token_file, data_dir) = load_token()?;
+    let minimized = match cli::handle_args(&data_dir, port) {
+        cli::CliAction::RunServer { minimized } => minimized,
+        cli::CliAction::Handled(code) => std::process::exit(code),
+    };
     let saved_ip = std::fs::read_to_string(data_dir.join("phone_ip"))
         .ok()
         .map(|s| s.trim().to_string())
@@ -455,6 +546,8 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
     let devices = devices::DeviceHub::default();
     devices.seed_known_ip(saved_ip.as_deref());
+    let state = state::StateHub::load(data_dir.clone());
+    let localsend = localsend::LocalSendHub::new(&token);
     let app = Arc::new(App {
         token,
         lan_ip: ip.clone(),
@@ -466,6 +559,8 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         data_dir,
         phone_ip: Mutex::new(saved_ip),
         devices,
+        state,
+        localsend,
     });
     std::fs::create_dir_all(&app.inbox)?;
     std::fs::create_dir_all(&app.outbox)?;
@@ -478,20 +573,25 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let pairing_token = &app.token;
     let url = format!("http://{ip}:{port}/#{pairing_token}");
 
-    println!(
-        "\nForwardClash {} - phone <-> PC over Wi-Fi\n",
-        env!("CARGO_PKG_VERSION")
-    );
-    print_qr(&url);
-    println!("Scan the QR with your phone, or open:\n  {url}\n");
-    println!("If Windows Firewall asks, allow it for Private networks only.");
-    println!("Files from phone : {}", app.inbox.display());
-    println!("Files for phone  : {}", app.outbox.display());
-    println!(
-        "Pairing token    : {} (delete this file to un-pair every phone)",
-        token_file.display()
-    );
-    println!();
+    if !minimized {
+        println!(
+            "\nForwardClash {} - phone <-> PC over Wi-Fi\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        print_qr(&url);
+        println!("Scan the QR with your phone, or open:\n  {url}\n");
+        println!("If Windows Firewall asks, allow it for Private networks only.");
+        println!("Files from phone : {}", app.inbox.display());
+        println!("Files for phone  : {}", app.outbox.display());
+        println!(
+            "Pairing token    : {} (delete this file to un-pair every phone)",
+            token_file.display()
+        );
+        println!();
+    }
+
+    clip::spawn_watcher(app.clone());
+    localsend::spawn(app.clone());
 
     #[cfg(windows)]
     {
@@ -502,7 +602,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     #[cfg(not(windows))]
     devices::spawn(app.clone(), || {});
 
-    let workers = (0..4).map(|_| {
+    let workers = (0..8).map(|_| {
         let (app, server) = (app.clone(), server.clone());
         std::thread::spawn(move || loop {
             match server.recv() {

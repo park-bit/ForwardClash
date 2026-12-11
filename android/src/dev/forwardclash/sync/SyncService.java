@@ -68,14 +68,18 @@ public class SyncService extends Service {
     private static volatile SyncService instance;
 
     private final ExecutorService uploads = Executors.newSingleThreadExecutor();
+    private final ExecutorService cmdExec = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Config cfg;
     private ClipboardManager clipboard;
     private Thread worker;
+    private Thread cmdWorker;
     private volatile boolean alive;
     private String lastImageId = "";
     private String lastNotifiedText = "";
     private long lastNotifyAt = 0;
+    private long lastSlowSyncAt = 0;
+    private boolean appsSynced = false;
     private int transferred = 0;
     private boolean hadError = false;
 
@@ -134,6 +138,8 @@ public class SyncService extends Service {
             alive = true;
             worker = new Thread(this::loop, "forwardclash-loop");
             worker.start();
+            cmdWorker = new Thread(this::commandLoop, "forwardclash-cmd");
+            cmdWorker.start();
         }
         return START_STICKY;
     }
@@ -148,7 +154,11 @@ public class SyncService extends Service {
         if (worker != null) {
             worker.interrupt();
         }
+        if (cmdWorker != null) {
+            cmdWorker.interrupt();
+        }
         uploads.shutdownNow();
+        cmdExec.shutdownNow();
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
@@ -222,6 +232,7 @@ public class SyncService extends Service {
                 if (cfg.camera()) {
                     changed |= uploadMedia();
                 }
+                syncTelemetryAndState();
                 String count = transferred > 0 ? " (" + transferred + " files)" : "";
                 publish("Connected" + count, hadError && !changed);
                 hadError = false;
@@ -239,6 +250,209 @@ public class SyncService extends Service {
             }
             sleep(ok ? 2000 : 6000);
         }
+    }
+
+    static void triggerImmediateSync() {
+        SyncService svc = instance;
+        if (svc == null || !svc.cfg.configured()) {
+            return;
+        }
+        svc.cmdExec.execute(() -> {
+            try {
+                svc.pushNotificationsAndCallsNow();
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void syncTelemetryAndState() {
+        try {
+            Api.postJson(cfg, "/api/phone/telemetry", PhoneBridge.collectTelemetry(this, cfg));
+            if (cfg.mediaCtrl()) {
+                Api.postJson(cfg, "/api/phone/media", NotifyListenerService.readMediaState(this));
+            }
+            pushNotificationsAndCallsNow();
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastSlowSyncAt >= 15000) {
+                lastSlowSyncAt = now;
+                if (cfg.calls() || cfg.contacts()) {
+                    Api.postJson(cfg, "/api/phone/calls", PhoneBridge.readCallSnapshot(this, cfg));
+                }
+                if (cfg.messages() || cfg.notifications()) {
+                    List<JSONObject> chats = new ArrayList<>();
+                    NotifyListenerService.snapshot(this, chats);
+                    JSONArray threads = PhoneBridge.readSmsThreads(this, chats);
+                    if (threads.length() > 0) {
+                        Api.postJson(cfg, "/api/phone/messages", new JSONObject().put("threads", threads));
+                    }
+                }
+                if (!appsSynced) {
+                    appsSynced = true;
+                    JSONArray apps = PhoneBridge.listInstalledApps(this);
+                    if (apps.length() > 0) {
+                        Api.postJson(cfg, "/api/phone/apps", new JSONObject().put("apps", apps));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void pushNotificationsAndCallsNow() throws Exception {
+        if (cfg.notifications() && NotifyListenerService.isEnabled(this)) {
+            List<JSONObject> chats = new ArrayList<>();
+            JSONArray notifs = NotifyListenerService.snapshot(this, chats);
+            Api.postJson(cfg, "/api/phone/notifications", new JSONObject().put("notifications", notifs));
+        }
+    }
+
+    private void commandLoop() {
+        while (alive) {
+            try {
+                if (!cfg.configured()) {
+                    sleep(3000);
+                    continue;
+                }
+                String raw = Api.get(cfg, "/api/phone/poll?wait=2000", 6000);
+                JSONObject res = new JSONObject(raw);
+                JSONArray cmds = res.optJSONArray("commands");
+                if (cmds != null) {
+                    for (int i = 0; i < cmds.length(); i++) {
+                        JSONObject cmd = cmds.optJSONObject(i);
+                        if (cmd != null) {
+                            cmdExec.execute(() -> executeCommand(cmd));
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                sleep(1500);
+            }
+        }
+    }
+
+    private void executeCommand(JSONObject cmd) {
+        String op = cmd.optString("op", "");
+        JSONObject p = cmd.optJSONObject("params");
+        if (p == null) {
+            p = new JSONObject();
+        }
+        String rpcId = p.optString("rpcId", "");
+        try {
+            if ("notify.dismiss".equals(op)) {
+                NotifyListenerService.dismiss(p.optString("key", ""));
+            } else if ("notify.clear_all".equals(op)) {
+                NotifyListenerService.clearAllNotifs();
+            } else if ("notify.reply".equals(op) || "chat.reply".equals(op)) {
+                NotifyListenerService.sendInlineReply(this, p.optString("key", ""), p.optString("text", ""));
+            } else if ("notify.action".equals(op)) {
+                NotifyListenerService.triggerAction(this, p.optString("key", ""), p.optInt("actionIndex", 0));
+            } else if ("notify.show".equals(op)) {
+                publish(p.optString("title", "PC Alert") + ": " + p.optString("text", ""), true);
+            } else if ("sms.send".equals(op)) {
+                PhoneBridge.sendSms(this, p.optString("address", ""), p.optString("text", ""));
+            } else if ("sms.sync".equals(op)) {
+                lastSlowSyncAt = 0;
+                syncTelemetryAndState();
+            } else if ("sms.thread".equals(op)) {
+                JSONArray msgs = PhoneBridge.readSmsThreadMessages(this, p.optString("threadId", ""));
+                replyRpcJson(rpcId, new JSONObject().put("messages", msgs));
+            } else if ("call.ring".equals(op)) {
+                Intent ri = new Intent(this, RingActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        .putExtra("durationMs", p.optLong("durationMs", 12000L));
+                startActivity(ri);
+            } else if ("call.stop_ring".equals(op)) {
+                RingActivity.stopActive();
+            } else if ("call.sync".equals(op)) {
+                lastSlowSyncAt = 0;
+                syncTelemetryAndState();
+            } else if (op.startsWith("call.")) {
+                PhoneBridge.handleCallCommand(this, op, p);
+            } else if ("toggle.set".equals(op)) {
+                PhoneBridge.applyToggle(this, p);
+            } else if ("media.cmd".equals(op)) {
+                NotifyListenerService.sendMediaCommand(this, p.optString("action", "play_pause"));
+            } else if ("link.open".equals(op)) {
+                String url = p.optString("url", "").trim();
+                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("geo:")) {
+                    Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(view);
+                }
+            } else if ("clip.push".equals(op)) {
+                String text = p.optString("text", "");
+                if (!text.isEmpty()) {
+                    main.post(() -> {
+                        try {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("ForwardClash", text));
+                        } catch (Exception ignored) {
+                        }
+                    });
+                }
+            } else if ("type.text".equals(op)) {
+                ClipAccessibilityService.injectText(p.optString("text", ""), p.optBoolean("enter", false));
+            } else if ("camera.photo".equals(op) || "camera.scan".equals(op)) {
+                Intent ci = new Intent(this, ContinuityCameraActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        .putExtra("mode", "camera.scan".equals(op) ? "scan" : "photo");
+                startActivity(ci);
+            } else if ("voice.record".equals(op)) {
+                Intent vi = new Intent(this, VoiceRecorderActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(vi);
+            } else if ("webcam.start".equals(op)) {
+                Intent wi = new Intent(this, WebcamActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(wi);
+            } else if ("webcam.stop".equals(op)) {
+                WebcamActivity.stopActive();
+            } else if ("photos.list".equals(op)) {
+                JSONObject res = PhoneBridge.listPhotos(this, p.optString("album", "all"), p.optInt("limit", 60));
+                replyRpcJson(rpcId, res);
+            } else if ("photos.thumb".equals(op)) {
+                byte[] jpg = PhoneBridge.readPhotoThumb(this, p.optString("id", ""));
+                replyRpcBlob(rpcId, jpg, "image/jpeg");
+            } else if ("photos.full".equals(op)) {
+                byte[] raw = PhoneBridge.readPhotoFull(this, p.optString("id", ""));
+                replyRpcBlob(rpcId, raw, "image/jpeg");
+            } else if ("photos.action".equals(op)) {
+                boolean ok = PhoneBridge.deletePhoto(this, p.optString("id", ""));
+                replyRpcJson(rpcId, new JSONObject().put("ok", ok));
+            } else if ("storage.list".equals(op)) {
+                replyRpcJson(rpcId, PhoneBridge.listStorage(p.optString("path", "")));
+            } else if ("storage.read".equals(op)) {
+                byte[] data = PhoneBridge.readStorageFile(p.optString("path", ""));
+                replyRpcBlob(rpcId, data, "application/octet-stream");
+            } else if ("storage.action".equals(op)) {
+                replyRpcJson(rpcId, PhoneBridge.storageAction(p.optString("op", ""), p.optString("path", "")));
+            }
+        } catch (Exception e) {
+            if (!rpcId.isEmpty()) {
+                try {
+                    Api.postJson(cfg, "/api/phone/rpc/reply",
+                            new JSONObject().put("rpcId", rpcId).put("error", String.valueOf(e.getMessage())));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private void replyRpcJson(String rpcId, JSONObject result) throws Exception {
+        if (rpcId == null || rpcId.isEmpty()) {
+            return;
+        }
+        Api.postJson(cfg, "/api/phone/rpc/reply", new JSONObject().put("rpcId", rpcId).put("result", result));
+    }
+
+    private void replyRpcBlob(String rpcId, byte[] bytes, String contentType) throws Exception {
+        if (rpcId == null || rpcId.isEmpty()) {
+            return;
+        }
+        if (bytes == null) {
+            Api.postJson(cfg, "/api/phone/rpc/reply", new JSONObject().put("rpcId", rpcId).put("error", "not found"));
+            return;
+        }
+        Api.postBytes(cfg, "/api/phone/rpc/blob?id=" + Uri.encode(rpcId), bytes, contentType);
     }
 
     // ---------------------------------------------------------------- clipboard

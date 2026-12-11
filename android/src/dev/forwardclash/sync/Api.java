@@ -42,8 +42,13 @@ final class Api {
     }
 
     static String get(Config cfg, String path) throws IOException {
+        return get(cfg, path, TIMEOUT);
+    }
+
+    static String get(Config cfg, String path, int readTimeoutMs) throws IOException {
         HttpURLConnection conn = open(cfg, path, "GET");
         try {
+            conn.setReadTimeout(readTimeoutMs);
             int code = conn.getResponseCode();
             if (code != 200) {
                 throw new IOException("HTTP " + code);
@@ -52,6 +57,20 @@ final class Api {
         } finally {
             conn.disconnect();
         }
+    }
+
+    static String postJson(Config cfg, String path, JSONObject json) throws IOException {
+        return post(cfg, path, json.toString().getBytes(StandardCharsets.UTF_8), "application/json");
+    }
+
+    static String postBytes(Config cfg, String path, byte[] body, String contentType) throws IOException {
+        return post(cfg, path, body, contentType);
+    }
+
+    static byte[] downloadBytes(Config cfg, String path) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        download(cfg, path, baos);
+        return baos.toByteArray();
     }
 
     static void postText(Config cfg, String text) throws IOException {
@@ -217,6 +236,19 @@ final class Api {
                 } catch (Exception ignored) {
                 }
             }
+        }
+        // Check ADB-reversed localhost tunnel (works over USB with zero Wi-Fi).
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + Config.DEFAULT_PORT + "/api/pair/poll?id=" + Uri.encode(cfg.deviceId())).openConnection();
+            conn.setConnectTimeout(600);
+            conn.setReadTimeout(600);
+            if (conn.getResponseCode() == 200) {
+                conn.disconnect();
+                return new PcEndpoint("127.0.0.1", Config.DEFAULT_PORT, "USB PC");
+            }
+            conn.disconnect();
+        } catch (Exception ignored) {
         }
         return null;
     }

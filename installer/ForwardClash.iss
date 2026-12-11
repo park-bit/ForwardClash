@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.4.3"
+  #define AppVersion "0.5.0"
 #endif
 
 [Setup]
@@ -27,6 +27,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "addtopath"; Description: "Add ForwardClash, adb, and scrcpy to PATH"; GroupDescription: "Additional tasks:"
+Name: "sendto"; Description: "Add Send to -> ForwardClash Phone in File Explorer"; GroupDescription: "Additional tasks:"
 Name: "startup"; Description: "Run ForwardClash on Windows startup"; GroupDescription: "Additional tasks:"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional tasks:"; Flags: unchecked
 
@@ -36,6 +37,7 @@ Source: "{#StageDir}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recu
 
 [Icons]
 Name: "{group}\ForwardClash"; Filename: "{app}\ForwardClash.exe"
+Name: "{usersendto}\ForwardClash Phone"; Filename: "{app}\ForwardClash.exe"; Parameters: "send"; Tasks: sendto
 Name: "{autodesktop}\ForwardClash"; Filename: "{app}\ForwardClash.exe"; Tasks: desktopicon
 
 [Registry]

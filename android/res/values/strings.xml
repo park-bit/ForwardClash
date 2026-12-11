@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ForwardClash</string>
-    <string name="accessibility_description">Reads clipboard changes so they can be sent to your PC over Wi-Fi, and lets PC clipboard text reach the phone. Screen content is never read.</string>
+    <string name="accessibility_description">Syncs clipboard text with your PC and enables Type-on-Phone input injection when turned on. Screen content is never collected.</string>
+    <string name="widget_name">ForwardClash Quick Actions</string>
 </resources>
