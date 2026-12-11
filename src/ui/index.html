@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="obsidian">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -12,117 +12,101 @@
 <body>
 <svg id="sprite" hidden aria-hidden="true">
   <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 3 4 4-4 4"/><path d="M21 7H9a4 4 0 0 0-4 4"/><path d="m7 21-4-4 4-4"/><path d="M3 17h12a4 4 0 0 0 4-4"/></symbol>
-  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></symbol>
-  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
-  <symbol id="i-msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
-  <symbol id="i-call" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.09 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
-  <symbol id="i-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></symbol>
-  <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
-  <symbol id="i-remote" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M7 14h10"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></symbol>
-  <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
-  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
-  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
-  <symbol id="i-shelf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-call" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.09 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M7 14h10"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-shelf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
 </svg>
 
 <div class="shell">
   <aside class="rail" aria-label="Primary navigation">
-    <div class="brand">
-      <span class="logo"><svg aria-hidden="true"><use href="#i-link"/></svg></span>
-      <div class="brand-meta">
-        <h1>ForwardClash</h1>
-        <span id="status" class="pill"><span class="dot"></span><span id="statusText">Connecting</span></span>
-      </div>
-    </div>
-
-    <div class="nav-list" role="tablist">
-      <button data-tab="home" class="nav-btn on" role="tab"><svg><use href="#i-home"/></svg><span>Home</span></button>
-      <button data-tab="notifications" class="nav-btn" role="tab"><svg><use href="#i-bell"/></svg><span>Notifications</span><em id="badgeNotif" class="badge" hidden>0</em></button>
-      <button data-tab="messages" class="nav-btn" role="tab"><svg><use href="#i-msg"/></svg><span>Messages</span></button>
-      <button data-tab="calls" class="nav-btn" role="tab"><svg><use href="#i-call"/></svg><span>Calls</span><em id="badgeCall" class="badge warn" hidden>!</em></button>
-      <button data-tab="photos" class="nav-btn" role="tab"><svg><use href="#i-photo"/></svg><span>Photos &amp; Files</span></button>
-      <button data-tab="mirror" class="nav-btn" role="tab"><svg><use href="#i-phone"/></svg><span>Mirror &amp; Cam</span></button>
-      <button data-tab="remote" class="nav-btn" role="tab"><svg><use href="#i-remote"/></svg><span>Remote &amp; Deck</span></button>
-      <button data-tab="timeline" class="nav-btn" role="tab"><svg><use href="#i-clock"/></svg><span>Timeline</span></button>
-      <button data-tab="pc" class="nav-btn" role="tab"><svg><use href="#i-monitor"/></svg><span>PC Monitor</span></button>
-      <button data-tab="settings" class="nav-btn" role="tab"><svg><use href="#i-settings"/></svg><span>Settings &amp; Doctor</span></button>
-    </div>
-
-    <div class="rail-foot">
-      <button id="openPalette" class="ghost sm" type="button" title="Ctrl+K"><svg><use href="#i-search"/></svg><span>Command (Ctrl+K)</span></button>
-      <button id="openShelf" class="ghost sm" type="button" title="Ctrl+Alt+S"><svg><use href="#i-shelf"/></svg><span>Shelf</span></button>
-    </div>
+    <div class="mark" title="ForwardClash"><svg aria-hidden="true"><use href="#i-link"/></svg></div>
+    <nav class="nav-list" role="tablist">
+      <button data-tab="home" data-title="Home" class="nav-btn on" role="tab"><i><svg><use href="#i-home"/></svg><em id="badgeNotifDot" hidden></em></i><span>Home</span></button>
+      <button data-tab="notifications" data-title="Notifications" class="nav-btn" role="tab"><i><svg><use href="#i-bell"/></svg><em id="badgeNotif" class="badge" hidden>0</em></i><span>Alerts</span></button>
+      <button data-tab="messages" data-title="Messages" class="nav-btn" role="tab"><i><svg><use href="#i-msg"/></svg></i><span>Messages</span></button>
+      <button data-tab="calls" data-title="Calls & Contacts" class="nav-btn" role="tab"><i><svg><use href="#i-call"/></svg><em id="badgeCall" class="badge warn" hidden>!</em></i><span>Calls</span></button>
+      <button data-tab="photos" data-title="Photos & Files" class="nav-btn" role="tab"><i><svg><use href="#i-photo"/></svg></i><span>Photos</span></button>
+      <button data-tab="mirror" data-title="Apps, Mirror & Cam" class="nav-btn" role="tab"><i><svg><use href="#i-apps"/></svg></i><span>Apps</span></button>
+      <button data-tab="remote" data-title="Remote & Deck" class="nav-btn" role="tab"><i><svg><use href="#i-remote"/></svg></i><span>Deck</span></button>
+      <button data-tab="timeline" data-title="Timeline" class="nav-btn" role="tab"><i><svg><use href="#i-clock"/></svg></i><span>Timeline</span></button>
+      <button data-tab="pc" data-title="PC Monitor" class="nav-btn" role="tab"><i><svg><use href="#i-monitor"/></svg></i><span>PC</span></button>
+    </nav>
+    <div class="rail-spacer"></div>
+    <button data-tab="settings" data-title="Settings & Doctor" class="nav-btn" role="tab"><i><svg><use href="#i-settings"/></svg></i><span>Settings</span></button>
   </aside>
 
   <div class="content-wrap">
-    <div id="islandBar" class="island" hidden></div>
+    <header class="top">
+      <div class="top-left">
+        <h1 id="topTitle">Home</h1>
+        <span id="status" class="pill"><span class="dot"></span><span id="statusText">Connecting</span></span>
+        <span id="topDevPill" class="hint-pill" hidden></span>
+      </div>
+
+      <div id="islandBar" class="island" hidden></div>
+
+      <div class="top-actions">
+        <div class="swatches" title="Theme preset">
+          <button type="button" class="swatch" data-swatch="obsidian" style="background:#2563eb" title="Obsidian Blue"></button>
+          <button type="button" class="swatch" data-swatch="honey" style="background:#ffb95f" title="Honey Dark"></button>
+          <button type="button" class="swatch" data-swatch="sage" style="background:#8fd498" title="Sage Dark"></button>
+          <button type="button" class="swatch" data-swatch="lavender" style="background:#cbb8ff" title="Lavender Dark"></button>
+          <button type="button" class="swatch" data-swatch="graphite" style="background:#e8eaed" title="Graphite Slate"></button>
+        </div>
+        <button id="openShelf" class="ghost sm" type="button" title="Edge Shelf (Ctrl+Alt+S)"><svg><use href="#i-shelf"/></svg><span>Shelf</span></button>
+        <button id="openPalette" class="ghost sm" type="button" title="Command Palette (Ctrl+K)"><svg><use href="#i-search"/></svg><span>Ctrl+K</span></button>
+      </div>
+    </header>
 
     <main id="workspace">
       <!-- HOME -->
       <section id="tab-home" class="page on">
-        <div class="page-head">
-          <div><h2>Home</h2><p class="sub">Local phone and PC continuity hub</p></div>
-          <div class="actions">
-            <button id="btnRefreshDevices" class="ghost sm" type="button">Refresh devices</button>
-            <button id="btnRingPhone" class="ghost sm" type="button">Find my phone</button>
-            <button id="btnMirrorQuick" class="primary sm" type="button">Mirror screen</button>
+        <div class="hero-card">
+          <div class="hero-left">
+            <div id="heroAvatar" class="av p lg">FC</div>
+            <div class="hero-meta">
+              <span class="kicker">LINKED DEVICE</span>
+              <h2 id="heroPhoneName">No phone paired yet</h2>
+              <div id="heroPhoneSub" class="hint">Click a discovered phone below or connect USB to begin</div>
+              <div class="hero-chips">
+                <span id="heroBatChip" class="chip" hidden></span>
+                <span id="telSummary" class="chip">Waiting for telemetry</span>
+                <span id="activeIpNote" class="chip">LAN discovery active</span>
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Connected devices</h3><span id="activeIpNote" class="hint">Searching...</span></div>
-          <div id="homeDevices" class="list"></div>
+          <div class="hero-actions">
+            <button id="btnMirrorQuick" class="primary sm" type="button">Mirror screen</button>
+            <button id="btnRingPhone" class="tonal sm" type="button">Find my phone</button>
+            <button id="camSnapBtn" class="ghost sm" type="button">Take photo</button>
+            <button id="camScanBtn" class="ghost sm" type="button">Scan doc</button>
+            <button id="voiceRecBtn" class="ghost sm" type="button">Voice note</button>
+            <button id="btnRefreshDevices" class="ghost sm" type="button">Refresh</button>
+          </div>
         </div>
 
         <div class="bento">
           <div class="card">
-            <div class="card-head"><h3>Clipboard sync</h3><div class="row-actions"><button id="homeCopyBtn" class="ghost sm" type="button">Copy to device</button><button id="homeRefreshClip" class="ghost sm" type="button">Pull</button></div></div>
-            <div class="tabs-inline"><span class="hint">On PC clipboard</span><span id="clipMetaBadge" class="chip"></span></div>
-            <textarea id="clipIn" readonly placeholder="Nothing on the PC clipboard yet"></textarea>
-            <div id="clipEntities" class="chips"></div>
-            <div id="clipImgWrap" hidden>
-              <img id="clipInImg" alt="PC clipboard image">
-              <a id="clipSaveImg" class="btn ghost sm" download="clipboard.png">Save PNG</a>
-            </div>
-            <div class="divider"></div>
-            <textarea id="clipOut" placeholder="Type text to push to PC clipboard..."></textarea>
-            <div class="btn-row">
-              <button id="clipSendBtn" class="primary" type="button">Push to PC clipboard</button>
-              <label class="btn ghost" for="clipPicInput">Send picture</label>
-              <input id="clipPicInput" type="file" accept="image/*" hidden>
-              <button id="stageExplorerFiles" class="ghost" type="button">Stage copied Explorer files</button>
-            </div>
+            <div class="card-head"><h3>Devices on network</h3><span class="hint">Click to connect</span></div>
+            <div id="homeDevices" class="list"></div>
           </div>
 
           <div class="card">
-            <div class="card-head"><h3>Phone quick toggles</h3><span id="telSummary" class="hint">Not reported</span></div>
-            <div class="toggle-grid">
-              <button class="tile-btn" data-ptoggle="flashlight">Flashlight</button>
-              <button class="tile-btn" data-ptoggle="dnd">Do Not Disturb</button>
-              <button class="tile-btn" data-ptoggle="ringer" data-val="normal">Ring: Sound</button>
-              <button class="tile-btn" data-ptoggle="ringer" data-val="vibrate">Ring: Vibrate</button>
-              <button class="tile-btn" data-ptoggle="ringer" data-val="silent">Ring: Silent</button>
-              <button id="btnStopRing" class="tile-btn">Stop Ring</button>
+            <div class="card-head">
+              <h3>Media &amp; now playing</h3>
+              <span id="phoneMediaSource" class="hint">Phone &amp; PC</span>
             </div>
-            <div class="sliders">
-              <label class="slider-row"><span>Media Volume</span><input id="volSlider" type="range" min="0" max="15" value="8"></label>
-              <label class="slider-row"><span>Brightness</span><input id="briSlider" type="range" min="10" max="255" value="128"></label>
-            </div>
-            <div class="divider"></div>
-            <h4>Handoff URL</h4>
-            <div class="inline-form">
-              <input id="handoffUrl" type="url" placeholder="https://youtube.com/watch?v=... or any link">
-              <button id="handoffPhoneBtn" class="ghost sm" type="button">Open on Phone</button>
-              <button id="handoffPcBtn" class="ghost sm" type="button">Open on PC</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><h3>Media playback</h3><span id="phoneMediaSource" class="hint">PC &amp; Phone</span></div>
             <div id="phoneMediaBox" class="media-box">
               <strong id="pmTitle">No active phone track</strong>
               <span id="pmArtist" class="hint">Play audio on phone to sync controls</span>
@@ -142,43 +126,96 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><h3>Quick captures &amp; queue</h3><button id="btnRefreshOverview" class="ghost sm" type="button">Sync</button></div>
-            <div class="btn-row">
-              <button id="camSnapBtn" class="ghost sm" type="button">Take Phone Photo</button>
-              <button id="camScanBtn" class="ghost sm" type="button">Scan Document</button>
-              <button id="voiceRecBtn" class="ghost sm" type="button">Record Voice Note</button>
+            <div class="card-head">
+              <h3>Clipboard bridge</h3>
+              <div class="row-actions">
+                <span id="clipMetaBadge" class="chip"></span>
+                <button id="homeCopyBtn" class="ghost sm" type="button">Copy</button>
+                <button id="homeRefreshClip" class="ghost sm" type="button">Pull</button>
+              </div>
+            </div>
+            <textarea id="clipIn" readonly placeholder="Nothing on the PC clipboard yet"></textarea>
+            <div id="clipEntities" class="chips"></div>
+            <div id="clipImgWrap" hidden>
+              <img id="clipInImg" alt="PC clipboard image">
+              <a id="clipSaveImg" class="btn ghost sm" download="clipboard.png">Save PNG</a>
             </div>
             <div class="divider"></div>
-            <h4>Waiting to send</h4>
-            <div id="offlineQueueList" class="list compact"><div class="empty">Queue empty</div></div>
+            <textarea id="clipOut" placeholder="Type text to push to PC clipboard..."></textarea>
+            <div class="btn-row">
+              <button id="clipSendBtn" class="primary sm" type="button">Push to PC clipboard</button>
+              <label class="btn ghost sm" for="clipPicInput">Send picture</label>
+              <input id="clipPicInput" type="file" accept="image/*" hidden>
+              <button id="stageExplorerFiles" class="ghost sm" type="button">Stage Explorer files</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Phone quick controls</h3><button id="btnRefreshOverview" class="ghost sm" type="button">Sync</button></div>
+            <div class="toggle-grid">
+              <button class="tile-btn" data-ptoggle="flashlight">Flashlight</button>
+              <button class="tile-btn" data-ptoggle="dnd">Do Not Disturb</button>
+              <button class="tile-btn" data-ptoggle="ringer" data-val="normal">Ring: Sound</button>
+              <button class="tile-btn" data-ptoggle="ringer" data-val="vibrate">Ring: Vibrate</button>
+              <button class="tile-btn" data-ptoggle="ringer" data-val="silent">Ring: Silent</button>
+              <button id="btnStopRing" class="tile-btn">Stop Ring</button>
+            </div>
+            <div class="sliders">
+              <label class="slider-row"><span>Media Volume</span><input id="volSlider" type="range" min="0" max="15" value="8"></label>
+              <label class="slider-row"><span>Brightness</span><input id="briSlider" type="range" min="10" max="255" value="128"></label>
+            </div>
+            <div class="divider"></div>
+            <h4>Handoff URL</h4>
+            <div class="inline-form">
+              <input id="handoffUrl" type="url" placeholder="https://example.com or link">
+              <button id="handoffPhoneBtn" class="tonal sm" type="button">Open on Phone</button>
+              <button id="handoffPcBtn" class="ghost sm" type="button">Open on PC</button>
+            </div>
+          </div>
+
+          <div class="card span2">
+            <div class="card-head"><h3>Offline send queue &amp; recent notifications</h3><button id="homeOpenAlertsBtn" class="ghost sm" type="button">View all alerts</button></div>
+            <div class="split-2col">
+              <div id="homeRecentAlerts" class="list compact"><div class="empty">No active phone alerts</div></div>
+              <div id="offlineQueueList" class="list compact"><div class="empty">Offline queue empty</div></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- NOTIFICATIONS -->
+      <!-- NOTIFICATIONS (NectarLink Split View) -->
       <section id="tab-notifications" class="page">
-        <div class="page-head">
-          <div><h2>Notifications</h2><p class="sub">Real-time phone alerts, inline replies, OTP detection, and 2-way dismiss</p></div>
-          <div class="actions">
-            <input id="notifSearch" type="search" placeholder="Search notifications">
-            <button id="notifModeActive" class="primary sm" type="button">Active</button>
-            <button id="notifModeHist" class="ghost sm" type="button">History</button>
-            <button id="notifClearAll" class="danger sm" type="button">Clear all on phone</button>
+        <div id="otpHighlight" class="otp-banner" hidden></div>
+        <div class="split-win">
+          <div class="col-list">
+            <div class="col-head">
+              <div class="chips" style="width:100%">
+                <button id="nfAll" class="chip on" type="button">All</button>
+                <button id="nfMsg" class="chip" type="button">Messages</button>
+                <button id="nfCode" class="chip" type="button">Codes</button>
+                <button id="notifModeActive" class="chip on" type="button">Active</button>
+                <button id="notifModeHist" class="chip" type="button">History</button>
+              </div>
+              <div class="inline-form" style="width:100%">
+                <input id="notifSearch" type="search" placeholder="Search notifications">
+                <button id="notifClearAll" class="danger sm" type="button">Clear</button>
+              </div>
+            </div>
+            <div id="notifFeed" class="feed-list"><div class="empty">No active notifications</div></div>
+          </div>
+          <div class="detail-pane" id="notifDetailPane">
+            <div id="notifDetailEmpty" class="empty-detail">
+              <span class="kicker">NOTIFICATIONS</span>
+              <h3>Select a notification</h3>
+              <p class="hint">OTP verification codes, inline replies, and phone notification actions appear here.</p>
+            </div>
+            <div id="notifDetailBody" hidden class="detail-inner"></div>
           </div>
         </div>
-        <div id="otpHighlight" class="otp-banner" hidden></div>
-        <div id="notifFeed" class="stack"></div>
       </section>
 
-      <!-- MESSAGES -->
+      <!-- MESSAGES (NectarLink Split Inbox) -->
       <section id="tab-messages" class="page">
-        <div class="page-head">
-          <div><h2>Messages</h2><p class="sub">SMS threads and Unified Chat notifications</p></div>
-          <div class="actions">
-            <button id="msgSyncBtn" class="ghost sm" type="button">Sync SMS</button>
-            <button id="msgNewBtn" class="primary sm" type="button">New message</button>
-          </div>
-        </div>
         <div id="newMsgBar" class="card" hidden>
           <div class="inline-form">
             <input id="newMsgTo" type="text" placeholder="Phone number or contact name">
@@ -187,51 +224,71 @@
             <button id="newMsgCancel" class="ghost sm" type="button">Close</button>
           </div>
         </div>
-        <div class="split-pane">
-          <div class="card pane-left">
-            <input id="msgFilter" type="search" placeholder="Filter conversations...">
-            <div id="msgThreads" class="list"><div class="empty">Waiting for phone sync...</div></div>
-          </div>
-          <div class="card pane-right">
-            <div class="card-head"><h3 id="msgThreadTitle">Select a conversation</h3><span id="msgThreadApp" class="chip"></span></div>
-            <div id="msgBody" class="chat-scroll"><div class="empty">Pick a conversation on the left</div></div>
-            <div class="inline-form">
-              <input id="msgComposer" type="text" placeholder="Type message and press Enter...">
-              <button id="msgSendBtn" class="primary sm" type="button">Send</button>
+        <div class="split-win">
+          <div class="col-list">
+            <div class="col-head">
+              <div class="inline-form" style="width:100%">
+                <input id="msgFilter" type="search" placeholder="Search conversations">
+                <button id="msgNewBtn" class="primary sm" type="button" title="New SMS">+</button>
+                <button id="msgSyncBtn" class="ghost sm" type="button">Sync</button>
+              </div>
             </div>
+            <div id="msgThreads" class="feed-list"><div class="empty">Waiting for phone sync...</div></div>
+          </div>
+          <div class="detail-pane">
+            <div class="detail-head">
+              <div class="av p" id="msgThreadAv">M</div>
+              <div style="min-width:0">
+                <h3 id="msgThreadTitle">Select a conversation</h3>
+                <span id="msgThreadApp" class="hint">SMS and chat threads</span>
+              </div>
+              <div class="grow"></div>
+              <button id="msgCallPersonBtn" class="ghost sm" type="button" hidden>Call from phone</button>
+            </div>
+            <div id="msgBody" class="chat-scroll"><div class="empty">Pick a conversation on the left</div></div>
+            <div class="composer">
+              <input id="msgComposer" type="text" placeholder="Reply...">
+              <button id="msgSendBtn" class="send-btn" type="button" title="Send"><svg><use href="#i-send"/></svg></button>
+            </div>
+            <div class="via" id="msgViaNote">Sent through your paired phone</div>
           </div>
         </div>
       </section>
 
-      <!-- CALLS & CONTACTS -->
+      <!-- CALLS & CONTACTS (NectarLink Split View) -->
       <section id="tab-calls" class="page">
-        <div class="page-head">
-          <div><h2>Calls &amp; Contacts</h2><p class="sub">Caller alerts, PC dialer, recent call history, and phone contacts</p></div>
-          <div class="actions"><button id="callSyncBtn" class="ghost sm" type="button">Sync Calls &amp; Contacts</button></div>
-        </div>
         <div id="activeCallCard" class="card call-banner" hidden></div>
-        <div class="bento">
-          <div class="card">
-            <h3>Dialer</h3>
-            <input id="dialInput" type="text" placeholder="Enter phone number">
-            <div class="keypad">
-              <button class="kbtn">1</button><button class="kbtn">2</button><button class="kbtn">3</button>
-              <button class="kbtn">4</button><button class="kbtn">5</button><button class="kbtn">6</button>
-              <button class="kbtn">7</button><button class="kbtn">8</button><button class="kbtn">9</button>
-              <button class="kbtn">*</button><button class="kbtn">0</button><button class="kbtn">#</button>
+        <div class="split-win">
+          <div class="col-list" style="width:360px">
+            <div class="col-head">
+              <div class="seg" style="flex:1">
+                <button id="callTabRecent" class="on" type="button">Recent</button>
+                <button id="callTabContacts" type="button">Contacts</button>
+              </div>
+              <button id="callSyncBtn" class="ghost sm" type="button">Sync</button>
+              <input id="contactSearch" type="search" placeholder="Search calls or contacts">
             </div>
-            <div class="btn-row">
-              <button id="dialBtn" class="primary" type="button">Place Call on Phone</button>
-              <button id="dialClearBtn" class="ghost" type="button">Clear</button>
+            <div id="callLogList" class="feed-list"><div class="empty">No call history synced yet</div></div>
+            <div id="contactsList" class="feed-list" hidden><div class="empty">Enable Contacts permission on phone to browse</div></div>
+          </div>
+          <div class="detail-pane">
+            <div class="dialer-stage">
+              <div id="dialMatchedCard" class="card" hidden>
+                <strong id="dialMatchedName">Contact</strong>
+                <span id="dialMatchedSub" class="hint"></span>
+              </div>
+              <input id="dialInput" class="dial-display" type="text" placeholder="Enter phone number">
+              <div class="keypad">
+                <button class="kbtn">1</button><button class="kbtn">2</button><button class="kbtn">3</button>
+                <button class="kbtn">4</button><button class="kbtn">5</button><button class="kbtn">6</button>
+                <button class="kbtn">7</button><button class="kbtn">8</button><button class="kbtn">9</button>
+                <button class="kbtn">*</button><button class="kbtn">0</button><button class="kbtn">#</button>
+              </div>
+              <div class="btn-row" style="width:100%;max-width:300px">
+                <button id="dialBtn" class="primary" style="flex:1" type="button">Place Call on Phone</button>
+                <button id="dialClearBtn" class="ghost" type="button">Clear</button>
+              </div>
             </div>
-          </div>
-          <div class="card">
-            <h3>Recent Calls</h3>
-            <div id="callLogList" class="list"><div class="empty">No call history synced yet</div></div>
-          </div>
-          <div class="card span2">
-            <div class="card-head"><h3>Contacts</h3><input id="contactSearch" type="search" placeholder="Search contacts..."></div>
-            <div id="contactsList" class="list"><div class="empty">Enable Contacts permission on phone to browse contacts</div></div>
           </div>
         </div>
       </section>
@@ -239,24 +296,21 @@
       <!-- PHOTOS & FILES -->
       <section id="tab-photos" class="page">
         <div class="page-head">
-          <div><h2>Photos &amp; Files</h2><p class="sub">Phone gallery, storage explorer, two-way transfers, and LocalSend</p></div>
+          <div class="seg">
+            <button id="pfTabPhotos" class="on" type="button">Photos</button>
+            <button id="pfTabStorage" type="button">Phone Files</button>
+            <button id="pfTabTransfers" type="button">Transfers &amp; LocalSend</button>
+          </div>
           <div class="actions">
-            <button id="pfTabPhotos" class="primary sm" type="button">Photos</button>
-            <button id="pfTabStorage" class="ghost sm" type="button">Phone Files</button>
-            <button id="pfTabTransfers" class="ghost sm" type="button">Transfers &amp; LocalSend</button>
+            <button class="ghost sm album-btn on" data-album="all">All</button>
+            <button class="ghost sm album-btn" data-album="Camera">Camera</button>
+            <button class="ghost sm album-btn" data-album="Screenshots">Screenshots</button>
+            <button id="loadPhotosBtn" class="primary sm" type="button">Load Phone Photos</button>
           </div>
         </div>
 
         <div id="pfPhotosView">
           <div class="card">
-            <div class="card-head">
-              <div class="btn-row">
-                <button class="ghost sm album-btn on" data-album="all">All</button>
-                <button class="ghost sm album-btn" data-album="Camera">Camera</button>
-                <button class="ghost sm album-btn" data-album="Screenshots">Screenshots</button>
-              </div>
-              <button id="loadPhotosBtn" class="primary sm" type="button">Load Phone Photos</button>
-            </div>
             <div id="photosGrid" class="photo-grid"><div class="empty">Click Load Phone Photos to stream gallery thumbnails from your phone</div></div>
           </div>
         </div>
@@ -279,11 +333,11 @@
           <div class="bento">
             <div class="card">
               <h3>Upload to PC</h3>
-              <label class="drop" id="upDrop" for="up"><strong id="upLabel">Choose files or folders</strong><small>Streams straight to Downloads\ForwardClash\received</small></label>
+              <label class="drop" id="upDrop" for="up"><strong id="upLabel">Choose files or drop here</strong><small>Streams straight to Downloads\ForwardClash\received</small></label>
               <input id="up" type="file" multiple hidden>
               <div id="upBox" hidden><div class="progress-head"><span id="upName">Uploading</span><span id="upPct">0%</span></div><progress id="bar" max="1" value="0"></progress></div>
               <div class="divider"></div>
-              <div class="card-head"><h4>Downloads for phone (send folder)</h4><button id="refreshFilesBtn" class="ghost sm" type="button">Refresh</button></div>
+              <div class="card-head"><h4>Send to phone (send folder)</h4><button id="refreshFilesBtn" class="ghost sm" type="button">Refresh</button></div>
               <div id="outboxList" class="list"></div>
             </div>
 
@@ -302,18 +356,21 @@
                 <input id="pcPathInput" type="text" readonly>
                 <button id="pcBrowseBtn" class="ghost sm" type="button">Load PC Folder</button>
               </div>
-              <div id="pcEntries" class="list"><div class="empty">Enable 'Allow phone to browse PC files' in Settings to use anywhere</div></div>
+              <div id="pcEntries" class="list"><div class="empty">Enable 'Allow paired phone to browse PC user folders' in Settings to use anywhere</div></div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- MIRROR, APPS & CAM -->
+      <!-- APPS, MIRROR & CAM -->
       <section id="tab-mirror" class="page">
-        <div class="page-head">
-          <div><h2>Mirror, Apps &amp; Camera</h2><p class="sub">scrcpy presets, standalone app windows, Type on Phone, Webcam, and Voice notes</p></div>
-        </div>
         <div class="bento">
+          <div class="card">
+            <div class="card-head"><h3>Phone Apps in Windows</h3><button id="loadAppsBtn" class="primary sm" type="button">Scan Apps</button></div>
+            <input id="appSearch" type="search" placeholder="Search phone packages...">
+            <div id="phoneAppsList" class="list"><div class="empty">Click Scan Apps to launch any phone app in its own resizable window</div></div>
+          </div>
+
           <div class="card">
             <h3>Screen Mirroring &amp; Presets</h3>
             <div class="grid2">
@@ -341,7 +398,7 @@
               <button id="typePastePcBtn" class="ghost sm" type="button">Paste PC Clipboard</button>
             </div>
             <div class="divider"></div>
-            <h3>Webcam &amp; Captures</h3>
+            <h3>Webcam Stream</h3>
             <div class="btn-row">
               <button id="webcamStartBtn" class="primary sm" type="button">Start Phone Webcam</button>
               <button id="webcamStopBtn" class="ghost sm" type="button">Stop</button>
@@ -349,12 +406,6 @@
             <div id="webcamWrap" class="cam-preview" hidden>
               <img id="webcamImg" alt="Phone webcam stream">
             </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><h3>Phone Apps in Windows</h3><button id="loadAppsBtn" class="ghost sm" type="button">Scan Apps</button></div>
-            <input id="appSearch" type="search" placeholder="Search phone packages...">
-            <div id="phoneAppsList" class="list"><div class="empty">Click Scan Apps to launch any app in its own window</div></div>
           </div>
 
           <div class="card">
@@ -366,11 +417,22 @@
         </div>
       </section>
 
-      <!-- REMOTE & DECK -->
+      <!-- REMOTE & STREAM DECK -->
       <section id="tab-remote" class="page">
-        <div class="page-head">
-          <div><h2>Remote Input, PC Screen &amp; Stream Deck</h2><p class="sub">Control your PC from phone or browser, plus customizable macro Deck</p></div>
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Stream Deck</h3><span class="hint">Tap tiles to trigger PC shortcuts, media, URLs, power, or commands</span></div>
+            <button id="deckAddBtn" class="primary sm" type="button">+ Add Custom Tile</button>
+          </div>
+          <div id="deckGrid" class="deck-grid"></div>
+          <div id="deckEditor" class="inline-form" hidden>
+            <input id="dLabel" type="text" placeholder="Tile label (e.g. Open Terminal)">
+            <select id="dAction"><option value="media">Media</option><option value="key">Shortcut Key</option><option value="url">Open URL</option><option value="power">Power</option><option value="command">Shell Command</option></select>
+            <input id="dArg" type="text" placeholder="Argument (e.g. ctrl+shift+T or notepad.exe)">
+            <button id="dSaveBtn" class="primary sm" type="button">Save Tile</button>
+          </div>
         </div>
+
         <div class="bento">
           <div class="card">
             <div class="card-head"><h3>Touchpad &amp; Presentation</h3><label><input id="gyroToggle" type="checkbox"> Air Mouse (Gyro)</label></div>
@@ -397,21 +459,10 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><h3>Live PC Screen</h3><div class="row-actions"><button id="pcViewToggle" class="primary sm" type="button">Start Live View</button></div></div>
+            <div class="card-head"><h3>Live PC Screen</h3><button id="pcViewToggle" class="primary sm" type="button">Start Live View</button></div>
             <div class="pc-view-box">
               <img id="pcScreenImg" alt="PC Screen view" hidden>
-              <div id="pcScreenIdle" class="empty">Click Start Live View on your phone to see and click your PC monitor</div>
-            </div>
-          </div>
-
-          <div class="card span2">
-            <div class="card-head"><h3>Stream Deck</h3><button id="deckAddBtn" class="ghost sm" type="button">Add Custom Tile</button></div>
-            <div id="deckGrid" class="deck-grid"></div>
-            <div id="deckEditor" class="inline-form" hidden>
-              <input id="dLabel" type="text" placeholder="Tile label (e.g. Open Terminal)">
-              <select id="dAction"><option value="media">Media</option><option value="key">Shortcut Key</option><option value="url">Open URL</option><option value="power">Power</option><option value="command">Shell Command</option></select>
-              <input id="dArg" type="text" placeholder="Argument (e.g. ctrl+shift+T or notepad.exe)">
-              <button id="dSaveBtn" class="primary sm" type="button">Save Tile</button>
+              <div id="pcScreenIdle" class="empty">Click Start Live View to view and click your PC monitor remotely</div>
             </div>
           </div>
         </div>
@@ -420,7 +471,7 @@
       <!-- TIMELINE -->
       <section id="tab-timeline" class="page">
         <div class="page-head">
-          <div><h2>Timeline</h2><p class="sub">Searchable local history across devices</p></div>
+          <div><h3>Cross-Device Timeline</h3><p class="sub">Searchable history of clips, files, photos, links, messages, and calls</p></div>
           <div class="actions">
             <input id="tlSearch" type="search" placeholder="Search timeline...">
             <select id="tlKind">
@@ -437,7 +488,7 @@
       <!-- PC MONITOR -->
       <section id="tab-pc" class="page">
         <div class="page-head">
-          <div><h2>PC Monitor &amp; Power</h2><p class="sub">CPU, memory, tasks watched with notify-when, and remote power</p></div>
+          <div><h3>PC Monitor &amp; Power</h3><p class="sub">Live CPU/RAM, watched tasks (notify-when), processes, and remote power</p></div>
           <div class="actions">
             <button id="pcLockBtn" class="ghost sm" type="button">Lock PC</button>
             <button id="pcSleepBtn" class="danger sm" type="button">Sleep PC</button>
@@ -459,63 +510,105 @@
         </div>
       </section>
 
-      <!-- SETTINGS & DOCTOR -->
+      <!-- SETTINGS & DOCTOR (NectarLink Split Settings) -->
       <section id="tab-settings" class="page">
-        <div class="page-head">
-          <div><h2>Settings &amp; Connection Doctor</h2><p class="sub">Diagnostics, ADB elevation, per-device switches, privacy, and rules</p></div>
-          <div class="actions"><button id="runDoctorBtn" class="primary sm" type="button">Run Doctor</button></div>
-        </div>
-        <div class="bento">
-          <div class="card">
-            <div class="card-head"><h3>Connection Doctor</h3><span class="hint">Network &amp; Android 15+ checks</span></div>
-            <div id="doctorChecks" class="stack"></div>
+        <div class="split-win">
+          <div class="set-nav">
+            <button class="set-item on" data-set="doctor" type="button">Power &amp; Doctor</button>
+            <button class="set-item" data-set="perms" type="button">Permissions</button>
+            <button class="set-item" data-set="privacy" type="button">Clipboard &amp; Privacy</button>
+            <button class="set-item" data-set="sharing" type="button">Sharing &amp; Media</button>
+            <button class="set-item" data-set="rules" type="button">Automation &amp; WoL</button>
+            <button class="set-item" data-set="appearance" type="button">Appearance</button>
           </div>
 
-          <div class="card">
-            <h3>Device Permissions</h3>
-            <div id="permMatrix" class="stack"><div class="empty">Connect a phone to configure feature permissions</div></div>
-          </div>
-
-          <div class="card">
-            <h3>Clipboard &amp; Privacy</h3>
-            <div class="pref-list">
-              <label><span>Theme accent</span><select id="pTheme"><option value="obsidian">Obsidian Blue</option><option value="graphite">Graphite Neutral</option><option value="amber">Amber Contrast</option></select></label>
-              <label><input id="pIncognito" type="checkbox"> Incognito clipboard (pause saving history)</label>
-              <label><input id="pClipHist" type="checkbox"> Save encrypted/local clipboard history (50 items)</label>
-              <label><input id="pAutoOtp" type="checkbox"> Auto-copy verification OTP codes to PC</label>
-              <label><input id="pClearOtp" type="checkbox"> Clear auto-copied OTP after 45 seconds</label>
-              <label><input id="pSyncPass" type="checkbox"> Allow password manager protected clips</label>
-              <label><input id="pCopyRecv" type="checkbox"> Copy received phone files onto PC clipboard (Ctrl+V)</label>
-              <div class="inline-form">
-                <input id="exclExeInput" type="text" placeholder="Exclude app (e.g. KeePassXC.exe)">
-                <button id="addExclBtn" class="ghost sm" type="button">Exclude</button>
+          <div class="set-main">
+            <div id="set-doctor" class="set-pane">
+              <div class="lvl-hero">
+                <span class="big"><svg><use href="#i-bolt"/></svg></span>
+                <div style="flex:1">
+                  <span class="kicker">CONNECTION &amp; POWER</span>
+                  <h3 id="docHeroTitle">System &amp; ADB Health</h3>
+                  <p id="docHeroSub" class="hint">Check local ports, Windows Firewall, scrcpy tools, and Android 15+ background elevation.</p>
+                </div>
+                <button id="runDoctorBtn" class="primary sm" type="button">Run Doctor</button>
               </div>
-              <div id="exclList" class="chips"></div>
+              <div id="doctorChecks" class="stack"></div>
             </div>
-          </div>
 
-          <div class="card">
-            <h3>Sharing, Media &amp; Automation</h3>
-            <div class="pref-list">
-              <label><input id="pDesktopToasts" type="checkbox"> Show Windows tray notifications</label>
-              <label><input id="pIsland" type="checkbox"> Show live Activity Island pill</label>
-              <label><input id="pPauseCall" type="checkbox"> Pause PC media while a phone call rings</label>
-              <label><input id="pAllowPcFiles" type="checkbox"> Allow paired phone to browse PC user folders</label>
-              <label><input id="pLocalSend" type="checkbox"> Enable LocalSend v2 LAN discovery</label>
-              <label class="field">Auto photo backup folder (optional)<input id="pBackupDir" type="text" placeholder="e.g. D:\PhotosBackup"></label>
-              <div class="inline-form">
-                <input id="wolNameInput" type="text" placeholder="Wake target name">
-                <input id="wolMacInput" type="text" placeholder="AA:BB:CC:DD:EE:FF">
-                <button id="addWolBtn" class="ghost sm" type="button">Add WoL</button>
+            <div id="set-perms" class="set-pane" hidden>
+              <div class="card-head"><h3>Device Permission Matrix</h3><span class="hint">Opt-in switches per connected phone</span></div>
+              <div id="permMatrix" class="stack"><div class="empty">Connect a phone to configure feature permissions</div></div>
+            </div>
+
+            <div id="set-privacy" class="set-pane" hidden>
+              <div class="card">
+                <h3>Clipboard &amp; Privacy</h3>
+                <div class="pref-list">
+                  <label><input id="pIncognito" type="checkbox"> Incognito clipboard (pause saving history)</label>
+                  <label><input id="pClipHist" type="checkbox"> Save local clipboard history (50 items)</label>
+                  <label><input id="pAutoOtp" type="checkbox"> Auto-copy verification OTP codes to PC</label>
+                  <label><input id="pClearOtp" type="checkbox"> Clear auto-copied OTP after 45 seconds</label>
+                  <label><input id="pSyncPass" type="checkbox"> Allow password manager protected clips</label>
+                  <label><input id="pCopyRecv" type="checkbox"> Copy received phone files onto PC clipboard (Ctrl+V)</label>
+                  <div class="inline-form">
+                    <input id="exclExeInput" type="text" placeholder="Exclude app (e.g. KeePassXC.exe)">
+                    <button id="addExclBtn" class="ghost sm" type="button">Exclude</button>
+                  </div>
+                  <div id="exclList" class="chips"></div>
+                </div>
               </div>
-              <div id="wolList" class="chips"></div>
-              <button id="savePrefsBtn" class="primary sm" type="button">Save Preferences</button>
             </div>
-          </div>
 
-          <div class="card span2">
-            <h3>Automation Rules</h3>
-            <div id="rulesList" class="stack"></div>
+            <div id="set-sharing" class="set-pane" hidden>
+              <div class="card">
+                <h3>Sharing, Alerts &amp; Media</h3>
+                <div class="pref-list">
+                  <label><input id="pDesktopToasts" type="checkbox"> Show Windows tray notifications</label>
+                  <label><input id="pIsland" type="checkbox"> Show live Activity Island pill</label>
+                  <label><input id="pPauseCall" type="checkbox"> Pause PC media while a phone call rings</label>
+                  <label><input id="pAllowPcFiles" type="checkbox"> Allow paired phone to browse PC user folders</label>
+                  <label><input id="pLocalSend" type="checkbox"> Enable LocalSend v2 LAN discovery</label>
+                  <label class="field">Auto photo backup folder (optional)<input id="pBackupDir" type="text" placeholder="e.g. D:\PhotosBackup"></label>
+                </div>
+              </div>
+            </div>
+
+            <div id="set-rules" class="set-pane" hidden>
+              <div class="card">
+                <h3>Trigger Automation Rules</h3>
+                <div id="rulesList" class="stack"></div>
+              </div>
+              <div class="card">
+                <h3>Wake-on-LAN Targets</h3>
+                <div class="inline-form">
+                  <input id="wolNameInput" type="text" placeholder="Wake target name">
+                  <input id="wolMacInput" type="text" placeholder="AA:BB:CC:DD:EE:FF">
+                  <button id="addWolBtn" class="ghost sm" type="button">Add WoL</button>
+                </div>
+                <div id="wolList" class="chips"></div>
+              </div>
+            </div>
+
+            <div id="set-appearance" class="set-pane" hidden>
+              <div class="card">
+                <h3>Appearance &amp; Theme</h3>
+                <p class="hint">Switch between Obsidian rounded-square, Honey/Sage/Lavender Bloom dark, or high-contrast Graphite Slate.</p>
+                <label class="field">Theme preset
+                  <select id="pTheme">
+                    <option value="obsidian">Obsidian Blue (Default)</option>
+                    <option value="honey">Bloom Honey Dark</option>
+                    <option value="sage">Bloom Sage Dark</option>
+                    <option value="lavender">Bloom Lavender Dark</option>
+                    <option value="graphite">Graphite Slate (Monochrome)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="set-footer">
+              <button id="savePrefsBtn" class="primary sm" type="button">Save Settings</button>
+            </div>
           </div>
         </div>
       </section>
@@ -536,7 +629,7 @@
 <!-- COMMAND PALETTE -->
 <div id="palette" class="modal" hidden>
   <div class="modal-card">
-    <input id="palInput" type="search" placeholder="Type a command, action, or tab (Mirror, Ring, Lock, Doctor...)" autocomplete="off">
+    <input id="palInput" type="search" placeholder="Type a command, action, or page (Mirror, Ring, Lock, Doctor...)" autocomplete="off">
     <div id="palList" class="stack"></div>
   </div>
 </div>
@@ -552,7 +645,7 @@
 <!-- PAIRING GATE -->
 <div id="auth" class="modal" hidden>
   <div class="modal-card pair-card">
-    <div class="brand"><span class="logo"><svg><use href="#i-link"/></svg></span><h2>Connect device</h2></div>
+    <div class="top-left"><span class="mark" style="margin:0"><svg><use href="#i-link"/></svg></span><h2>Connect device</h2></div>
     <p id="authHint">Waiting for approval. Click this device's name on your PC tray or Home screen to approve.</p>
     <label class="field">Device name<input id="devName" type="text" maxlength="48" placeholder="Phone"></label>
     <div id="pairHost" class="chip"></div>

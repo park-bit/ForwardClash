@@ -535,6 +535,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .unwrap_or_else(|| ".".into())
         .join("ForwardClash");
     let (token, token_file, data_dir) = load_token()?;
+    let local_url = format!("http://127.0.0.1:{port}/?t={token}#{token}");
     let minimized = match cli::handle_args(&data_dir, port) {
         cli::CliAction::RunServer { minimized } => minimized,
         cli::CliAction::Handled(code) => std::process::exit(code),
@@ -572,11 +573,25 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     std::fs::create_dir_all(&app.inbox)?;
     std::fs::create_dir_all(&app.outbox)?;
 
-    let server = Arc::new(Server::http(("0.0.0.0", port)).map_err(|e| {
-        std::io::Error::other(format!(
-            "cannot open port {port}: {e}. Is ForwardClash already running?"
-        ))
-    })?);
+    let server = match Server::http(("0.0.0.0", port)) {
+        Ok(s) => Arc::new(s),
+        Err(e) => {
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let probe = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(400));
+            if probe.is_ok() {
+                if !minimized {
+                    #[cfg(windows)]
+                    tray::open_desktop_app(&local_url);
+                    #[cfg(not(windows))]
+                    let _ = platform::open_url(&local_url);
+                }
+                return Ok(());
+            }
+            return Err(Box::new(std::io::Error::other(format!(
+                "cannot open port {port}: {e}. Is ForwardClash already running?"
+            ))));
+        }
+    };
     let pairing_token = &app.token;
     let url = format!("http://{ip}:{port}/#{pairing_token}");
 
@@ -609,15 +624,29 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     #[cfg(not(windows))]
     devices::spawn(app.clone(), || {});
 
-    let workers = (0..8).map(|_| {
-        let (app, server) = (app.clone(), server.clone());
-        std::thread::spawn(move || loop {
-            match server.recv() {
-                Ok(req) => handle(&app, req),
-                Err(_) => std::thread::sleep(Duration::from_millis(200)),
-            }
+    let workers: Vec<_> = (0..8)
+        .map(|_| {
+            let (app, server) = (app.clone(), server.clone());
+            std::thread::spawn(move || loop {
+                match server.recv() {
+                    Ok(req) => handle(&app, req),
+                    Err(_) => std::thread::sleep(Duration::from_millis(200)),
+                }
+            })
         })
-    });
+        .collect();
+
+    if !minimized {
+        let open_url = local_url.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            #[cfg(windows)]
+            tray::open_desktop_app(&open_url);
+            #[cfg(not(windows))]
+            let _ = platform::open_url(&open_url);
+        });
+    }
+
     for worker in workers {
         let _ = worker.join();
     }

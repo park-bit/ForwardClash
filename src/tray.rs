@@ -481,6 +481,29 @@ fn open_shell(target: &str) {
     }
 }
 
+pub fn open_desktop_app(url: &str) {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    for env_var in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+        if let Ok(base) = std::env::var(env_var) {
+            let root = std::path::Path::new(&base);
+            candidates.push(root.join(r"Microsoft\Edge\Application\msedge.exe"));
+            candidates.push(root.join(r"Google\Chrome\Application\chrome.exe"));
+        }
+    }
+    for browser in candidates {
+        if browser.exists()
+            && std::process::Command::new(&browser)
+                .arg(format!("--app={url}"))
+                .arg("--window-size=1220,780")
+                .spawn()
+                .is_ok()
+        {
+            return;
+        }
+    }
+    open_shell(url);
+}
+
 fn fill_wide_slice(buf: &mut [u16], text: &str) {
     buf.fill(0);
     let max = buf.len().saturating_sub(1);
@@ -567,7 +590,7 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
         let _ = RegDeleteValueW(key, legacy.as_ptr());
         let res = if enable {
             let exe = std::env::current_exe()?;
-            let cmd = wide(&format!("\"{}\"", exe.display()));
+            let cmd = wide(&format!("\"{}\" --minimized", exe.display()));
             let byte_len = std::mem::size_of_val(cmd.as_slice()) as u32;
             RegSetValueExW(
                 key,
@@ -590,14 +613,25 @@ pub fn set_startup_enabled(enable: bool) -> std::io::Result<()> {
 }
 
 pub fn ensure_default_startup(data_dir: &std::path::Path) {
-    let marker = data_dir.join("startup_init");
+    let marker = data_dir.join("startup_v2");
     if marker.exists() {
         return;
     }
     let _ = std::fs::write(&marker, b"1");
-    if !is_startup_enabled() {
+    let first_time = !data_dir.join("startup_init").exists();
+    if first_time {
+        let _ = std::fs::write(data_dir.join("startup_init"), b"1");
+    }
+    if first_time || is_startup_enabled() {
         let _ = set_startup_enabled(true);
     }
+}
+
+fn local_app_url(state: &TrayState) -> String {
+    format!(
+        "http://127.0.0.1:{}/?t={}#{}",
+        state.app.port, state.app.token, state.app.token
+    )
 }
 
 fn current_url(state: &TrayState) -> String {
@@ -753,7 +787,7 @@ fn show_menu(hwnd: *mut c_void) {
         };
 
         let items = [
-            (MF_STRING, CMD_OPEN_UI, "Open ForwardClash in browser"),
+            (MF_STRING, CMD_OPEN_UI, "Open ForwardClash Hub"),
             (MF_STRING, CMD_SHOW_QR, "Show QR code (pair phone)"),
             (MF_STRING, CMD_RING, "Ring phone (Find my phone)"),
             (MF_STRING, CMD_OPEN_TIMELINE, "Timeline and history"),
@@ -827,7 +861,7 @@ fn button_label(id: usize) -> &'static str {
     match id {
         CMD_DEV_DISCONNECT => "Disconnect",
         CMD_DEV_REMOVE => "Remove",
-        CMD_OPEN_UI => "Open in browser",
+        CMD_OPEN_UI => "Open ForwardClash Hub",
         CMD_SHOW_QR => "Show pairing QR code",
         CMD_OPEN_RECEIVED => "Open received folder",
         CMD_OPEN_SEND => "Open send folder",
@@ -1598,7 +1632,7 @@ fn handle_command(cmd: usize, from_panel: bool) {
             if from_panel {
                 hide_panel();
             }
-            open_shell(&current_url(state));
+            open_desktop_app(&local_app_url(state));
         }
         CMD_SHOW_QR => {
             if from_panel {
@@ -1648,20 +1682,20 @@ fn handle_command(cmd: usize, from_panel: bool) {
                 hide_panel();
             }
             let base = format!(
-                "http://127.0.0.1:{}/?tab=timeline#{}",
-                state.app.port, state.app.token
+                "http://127.0.0.1:{}/?tab=timeline&t={}#{}",
+                state.app.port, state.app.token, state.app.token
             );
-            open_shell(&base);
+            open_desktop_app(&base);
         }
         CMD_OPEN_DOCTOR => {
             if from_panel {
                 hide_panel();
             }
             let base = format!(
-                "http://127.0.0.1:{}/?tab=settings#{}",
-                state.app.port, state.app.token
+                "http://127.0.0.1:{}/?tab=settings&t={}#{}",
+                state.app.port, state.app.token, state.app.token
             );
-            open_shell(&base);
+            open_desktop_app(&base);
         }
         CMD_HIDE | IDCANCEL => hide_panel(),
         CMD_QUIT => {
@@ -1737,7 +1771,7 @@ unsafe extern "system" fn wnd_proc(
             } else if l_param == WM_LBUTTONDBLCLK {
                 if let Some(state) = STATE.get() {
                     hide_panel();
-                    open_shell(&current_url(state));
+                    open_desktop_app(&local_app_url(state));
                 }
             }
             0
@@ -1746,16 +1780,16 @@ unsafe extern "system" fn wnd_proc(
             if let Some(state) = STATE.get() {
                 let target = if w_param == HK_SHELF as usize {
                     format!(
-                        "http://127.0.0.1:{}/?shelf=1#{}",
-                        state.app.port, state.app.token
+                        "http://127.0.0.1:{}/?shelf=1&t={}#{}",
+                        state.app.port, state.app.token, state.app.token
                     )
                 } else {
                     format!(
-                        "http://127.0.0.1:{}/?palette=1#{}",
-                        state.app.port, state.app.token
+                        "http://127.0.0.1:{}/?palette=1&t={}#{}",
+                        state.app.port, state.app.token, state.app.token
                     )
                 };
-                open_shell(&target);
+                open_desktop_app(&target);
             }
             0
         }
