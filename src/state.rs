@@ -86,8 +86,7 @@ pub fn extract_entities(text: &str) -> ClipEntities {
                 && c != '#'
         });
         if clean.starts_with("https://") || clean.starts_with("http://") {
-            let url = clean
-                .trim_end_matches(|c: char| matches!(c, '.' | ',' | ')' | ']' | ';' | '!' | '?'));
+            let url = clean.trim_end_matches(['.', ',', ')', ']', ';', '!', '?']);
             if url.len() > 10 && !out.urls.contains(&url.to_string()) {
                 out.urls.push(url.to_string());
             }
@@ -96,8 +95,7 @@ pub fn extract_entities(text: &str) -> ClipEntities {
             && !clean.starts_with('@')
             && !clean.ends_with('@')
         {
-            let email =
-                clean.trim_matches(|c: char| matches!(c, ',' | ';' | '<' | '>' | '(' | ')'));
+            let email = clean.trim_matches([',', ';', '<', '>', '(', ')']);
             if !out.emails.contains(&email.to_string()) {
                 out.emails.push(email.to_string());
             }
@@ -146,7 +144,8 @@ pub fn extract_entities(text: &str) -> ClipEntities {
 }
 
 fn looks_like_year_or_date(raw: &str, digits: &str) -> bool {
-    if raw.contains('-') || raw.contains('/') || raw.contains('.') {
+    let core = raw.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    if core.contains(['-', '/', '.']) {
         return true;
     }
     if digits.len() == 4 {
@@ -807,13 +806,15 @@ struct StateInner {
     webcam_frame: Option<(String, Vec<u8>, u64)>,
 }
 
+type RpcWaiter = Arc<(Mutex<PendingRpc>, Condvar)>;
+
 pub struct StateHub {
     data_dir: PathBuf,
     next_id: AtomicU64,
     inner: Mutex<StateInner>,
     poll_signal: Condvar,
     poll_lock: Mutex<u64>,
-    rpc_waiters: Mutex<HashMap<String, Arc<(Mutex<PendingRpc>, Condvar)>>>,
+    rpc_waiters: Mutex<HashMap<String, RpcWaiter>>,
 }
 
 impl StateHub {

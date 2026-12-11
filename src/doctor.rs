@@ -126,9 +126,7 @@ pub fn diagnose(app: &App) -> Value {
             } else {
                 format!("{} healthy via {} ({tier} tier)", dev.name, dev.transport)
             };
-            let status = if !dev.paired {
-                "warn"
-            } else if missing_len > 0 {
+            let status = if !dev.paired || missing_len > 0 {
                 "warn"
             } else {
                 "ok"

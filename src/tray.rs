@@ -375,7 +375,7 @@ extern "system" {
         parameters: *const u16,
         directory: *const u16,
         show_cmd: i32,
-    ) -> *mut c_void;
+    ) -> isize;
     fn Shell_NotifyIconW(message: u32, data: *const NotifyIconDataW) -> i32;
 }
 

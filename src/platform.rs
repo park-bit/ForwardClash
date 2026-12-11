@@ -2,7 +2,6 @@
 //! screen capture, clipboard inspection, and cross-platform helpers.
 
 use std::net::UdpSocket;
-use std::path::Path;
 use std::process::Command;
 
 #[derive(Clone, Debug, Default)]
@@ -25,18 +24,12 @@ pub fn open_url(url: &str) -> Result<(), String> {
     open_target(trimmed)
 }
 
-/// Opens a local folder or file in the host file manager.
-pub fn open_path(path: &Path) -> Result<(), String> {
-    let text = path.to_str().ok_or_else(|| "invalid path".to_string())?;
-    open_target(text)
-}
-
 /// Sends a Wake-on-LAN magic packet (UDP broadcast on port 9) to a MAC address.
 pub fn send_wol(mac: &str) -> Result<(), String> {
     let bytes = parse_mac(mac)?;
     let mut packet = [0u8; 102];
     packet[..6].fill(0xFF);
-    for chunk in packet[6..].chunks_exact_mut(6) {
+    for chunk in packet[6..].as_chunks_mut::<6>().0 {
         chunk.copy_from_slice(&bytes);
     }
     let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("wol bind: {e}"))?;
@@ -760,7 +753,7 @@ mod imp {
             if lines == 0 {
                 return Err("screen capture failed".into());
             }
-            for px in buf.chunks_exact_mut(4) {
+            for px in buf.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
                 px[3] = 255;
             }
