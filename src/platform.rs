@@ -2,7 +2,7 @@
 //! screen capture, clipboard inspection, and cross-platform helpers.
 
 use std::net::UdpSocket;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 #[derive(Clone, Debug, Default)]
