@@ -19,16 +19,25 @@ const WM_SETFONT: u32 = 0x0030;
 const WM_SETICON: u32 = 0x0080;
 const WM_DRAWITEM: u32 = 0x002B;
 const WM_CTLCOLORSTATIC: u32 = 0x0138;
+const WM_HOTKEY: u32 = 0x0312;
 const WM_NULL: u32 = 0x0000;
 const WM_LBUTTONUP: isize = 0x0202;
 const WM_LBUTTONDBLCLK: isize = 0x0203;
 const WM_RBUTTONUP: isize = 0x0205;
 
+const MOD_ALT: u32 = 0x0001;
+const MOD_CONTROL: u32 = 0x0002;
+const MOD_NOREPEAT: u32 = 0x4000;
+const HK_PALETTE: i32 = 1;
+const HK_SHELF: i32 = 2;
+
 const NIM_ADD: u32 = 0x0000_0000;
+const NIM_MODIFY: u32 = 0x0000_0001;
 const NIM_DELETE: u32 = 0x0000_0002;
 const NIF_MESSAGE: u32 = 0x0000_0001;
 const NIF_ICON: u32 = 0x0000_0002;
 const NIF_TIP: u32 = 0x0000_0004;
+const NIF_INFO: u32 = 0x0000_0010;
 
 const MF_STRING: u32 = 0x0000_0000;
 const MF_CHECKED: u32 = 0x0000_0008;
@@ -119,6 +128,9 @@ const IDC_DEVICES_TITLE: usize = 1009;
 const CMD_DEV_0: usize = 1010;
 const CMD_DEV_DISCONNECT: usize = 1013;
 const CMD_DEV_REMOVE: usize = 1014;
+const CMD_RING: usize = 1015;
+const CMD_OPEN_TIMELINE: usize = 1016;
+const CMD_OPEN_DOCTOR: usize = 1017;
 const MAX_DEVICE_SLOTS: usize = 3;
 
 struct TrayState {
@@ -321,6 +333,8 @@ extern "system" {
     fn PostMessageW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> i32;
     fn PostQuitMessage(exit_code: i32);
     fn RegisterClassW(wnd_class: *const WndClassW) -> u16;
+    fn RegisterHotKey(hwnd: *mut c_void, id: i32, fs_modifiers: u32, vk: u32) -> i32;
+    fn UnregisterHotKey(hwnd: *mut c_void, id: i32) -> i32;
     fn SendMessageW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> isize;
     fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
     fn SetWindowPos(
@@ -464,6 +478,35 @@ fn open_shell(target: &str) {
             null(),
             SW_SHOWNORMAL,
         );
+    }
+}
+
+fn fill_wide_slice(buf: &mut [u16], text: &str) {
+    buf.fill(0);
+    let max = buf.len().saturating_sub(1);
+    for (dst, src) in buf.iter_mut().zip(text.encode_utf16().take(max)) {
+        *dst = src;
+    }
+}
+
+pub fn show_toast(title: &str, body: &str) {
+    let hwnd = TRAY_HWND.load(Ordering::Relaxed) as *mut c_void;
+    if hwnd.is_null() {
+        return;
+    }
+    let Some(state) = STATE.get() else {
+        return;
+    };
+    if !state.app.state.prefs().desktop_notifications {
+        return;
+    }
+    let mut nid = notify_icon(hwnd, null_mut());
+    nid.u_flags = NIF_INFO;
+    fill_wide_slice(&mut nid.sz_info_title, title);
+    fill_wide_slice(&mut nid.sz_info, body);
+    // SAFETY: updates tray notification balloon on registered TRAY_HWND.
+    unsafe {
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 }
 
@@ -712,6 +755,9 @@ fn show_menu(hwnd: *mut c_void) {
         let items = [
             (MF_STRING, CMD_OPEN_UI, "Open ForwardClash in browser"),
             (MF_STRING, CMD_SHOW_QR, "Show QR code (pair phone)"),
+            (MF_STRING, CMD_RING, "Ring phone (Find my phone)"),
+            (MF_STRING, CMD_OPEN_TIMELINE, "Timeline and history"),
+            (MF_STRING, CMD_OPEN_DOCTOR, "Connection Doctor"),
             (
                 MF_STRING,
                 CMD_OPEN_RECEIVED,
@@ -1590,6 +1636,27 @@ fn handle_command(cmd: usize, from_panel: bool) {
         }
         CMD_DEV_DISCONNECT => manage_primary_device(false),
         CMD_DEV_REMOVE => manage_primary_device(true),
+        CMD_RING => {
+            state.app.state.enqueue_command(
+                "*",
+                "call.ring",
+                serde_json::json!({ "durationMs": 12000 }),
+            );
+        }
+        CMD_OPEN_TIMELINE => {
+            if from_panel {
+                hide_panel();
+            }
+            let base = format!("http://127.0.0.1:{}/?tab=timeline#{}", state.app.port, state.app.token);
+            open_shell(&base);
+        }
+        CMD_OPEN_DOCTOR => {
+            if from_panel {
+                hide_panel();
+            }
+            let base = format!("http://127.0.0.1:{}/?tab=settings#{}", state.app.port, state.app.token);
+            open_shell(&base);
+        }
         CMD_HIDE | IDCANCEL => hide_panel(),
         CMD_QUIT => {
             let panel = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
@@ -1669,6 +1736,23 @@ unsafe extern "system" fn wnd_proc(
             }
             0
         }
+        WM_HOTKEY => {
+            if let Some(state) = STATE.get() {
+                let target = if w_param == HK_SHELF as usize {
+                    format!(
+                        "http://127.0.0.1:{}/?shelf=1#{}",
+                        state.app.port, state.app.token
+                    )
+                } else {
+                    format!(
+                        "http://127.0.0.1:{}/?palette=1#{}",
+                        state.app.port, state.app.token
+                    )
+                };
+                open_shell(&target);
+            }
+            0
+        }
         WM_COMMAND => {
             handle_command(w_param & 0xffff, false);
             0
@@ -1730,6 +1814,9 @@ pub fn spawn(app: Arc<App>, url: String) {
 
             let nid = notify_icon(hwnd, h_icon_small);
             Shell_NotifyIconW(NIM_ADD, &nid);
+            // Global shortcuts matching NectarLink: Ctrl+Alt+Space (Command Palette), Ctrl+Alt+S (Shelf).
+            RegisterHotKey(hwnd, HK_PALETTE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x20);
+            RegisterHotKey(hwnd, HK_SHELF, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x53);
 
             let mut msg = Msg {
                 hwnd: null_mut(),
@@ -1746,6 +1833,8 @@ pub fn spawn(app: Arc<App>, url: String) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            UnregisterHotKey(hwnd, HK_PALETTE);
+            UnregisterHotKey(hwnd, HK_SHELF);
             Shell_NotifyIconW(NIM_DELETE, &nid);
             std::process::exit(0);
         }

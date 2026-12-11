@@ -4,11 +4,15 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +24,7 @@ import java.util.Locale;
  */
 public class ClipAccessibilityService extends AccessibilityService {
     private static final String TAG = "ForwardClashClip";
+    private static volatile ClipAccessibilityService instance;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ClipboardManager.OnPrimaryClipChangedListener listener = this::onClipChanged;
@@ -34,6 +39,7 @@ public class ClipAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        instance = this;
         cfg = new Config(this);
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         clipboard.addPrimaryClipChangedListener(listener);
@@ -43,11 +49,70 @@ public class ClipAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        if (instance == this) {
+            instance = null;
+        }
         handler.removeCallbacks(launchCapture);
         if (clipboard != null) {
             clipboard.removePrimaryClipChangedListener(listener);
         }
         super.onDestroy();
+    }
+
+    static boolean isEnabled(Context ctx) {
+        if (instance != null) {
+            return true;
+        }
+        String enabled = Settings.Secure.getString(
+                ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(ctx.getPackageName());
+    }
+
+    static boolean injectText(String text, boolean pressEnter) {
+        ClipAccessibilityService svc = instance;
+        if (svc == null) {
+            return false;
+        }
+        svc.handler.post(() -> {
+            AccessibilityNodeInfo root = svc.getRootInActiveWindow();
+            if (root == null) {
+                return;
+            }
+            AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (focus != null && text != null && !text.isEmpty()) {
+                CharSequence existing = focus.getText();
+                String combined = (existing == null || existing.length() == 0)
+                        ? text
+                        : existing.toString() + text;
+                Bundle args = new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined);
+                focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            }
+            if (pressEnter) {
+                AccessibilityNodeInfo sendBtn = findSendButton(root);
+                if (sendBtn != null) {
+                    sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else if (focus != null && Build.VERSION.SDK_INT >= 30) {
+                    focus.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                }
+            }
+        });
+        return true;
+    }
+
+    private static AccessibilityNodeInfo findSendButton(AccessibilityNodeInfo root) {
+        if (root == null) {
+            return null;
+        }
+        List<AccessibilityNodeInfo> bySend = root.findAccessibilityNodeInfosByText("Send");
+        if (bySend != null) {
+            for (AccessibilityNodeInfo n : bySend) {
+                if (n != null && n.isClickable()) {
+                    return n;
+                }
+            }
+        }
+        return null;
     }
 
     @Override

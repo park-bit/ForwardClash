@@ -74,6 +74,34 @@ final class Config {
         return prefs.getBoolean("camera", true);
     }
 
+    boolean notifications() {
+        return prefs.getBoolean("notifications", true);
+    }
+
+    boolean messages() {
+        return prefs.getBoolean("messages", false);
+    }
+
+    boolean calls() {
+        return prefs.getBoolean("calls", false);
+    }
+
+    boolean contacts() {
+        return prefs.getBoolean("contacts", false);
+    }
+
+    boolean storage() {
+        return prefs.getBoolean("storage", false);
+    }
+
+    boolean mediaCtrl() {
+        return prefs.getBoolean("mediaCtrl", true);
+    }
+
+    void setFeature(String key, boolean enabled) {
+        prefs.edit().putBoolean(key, enabled).apply();
+    }
+
     void save(String host, int port, String token, boolean clipboard, boolean files, boolean camera) {
         prefs.edit()
                 .putString("host", host.trim())

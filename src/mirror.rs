@@ -77,7 +77,7 @@ fn with_tool_env<'a>(cmd: &'a mut Command, bin: &Path) -> &'a mut Command {
     cmd
 }
 
-fn find_scrcpy() -> Option<PathBuf> {
+pub(crate) fn find_scrcpy() -> Option<PathBuf> {
     let exe_name = if cfg!(windows) {
         "scrcpy.exe"
     } else {
@@ -319,6 +319,67 @@ pub(crate) fn scan_adb() -> (Vec<AdbDevice>, Vec<MdnsEntry>) {
     (devs, mdns)
 }
 
+pub(crate) fn list_adb_devices() -> Vec<AdbDevice> {
+    scan_adb().0
+}
+
+pub(crate) fn reverse_port_all(port: u16) -> Result<usize, String> {
+    let adb = resolve_adb();
+    let devs = scan_adb().0;
+    let spec = format!("tcp:{port}");
+    let mut count = 0;
+    for d in &devs {
+        if d.is_usb && run_adb(&adb, &["-s", &d.serial, "reverse", &spec, &spec]).is_ok() {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+pub(crate) fn elevate_appops_all() -> Result<usize, String> {
+    let adb = resolve_adb();
+    let devs = scan_adb().0;
+    if devs.is_empty() {
+        return Err("No ADB device connected".into());
+    }
+    let ops = [
+        "RECEIVE_SENSITIVE_NOTIFICATIONS",
+        "READ_CLIPBOARD",
+        "WRITE_SETTINGS",
+        "RUN_ANY_IN_BACKGROUND",
+        "ACCESS_NOTIFICATIONS",
+    ];
+    let mut ok_count = 0;
+    for d in &devs {
+        let mut any = false;
+        for op in ops {
+            if run_adb(&adb, &["-s", &d.serial, "shell", "appops", "set", "dev.forwardclash.sync", op, "allow"]).is_ok() {
+                any = true;
+            }
+        }
+        if any {
+            ok_count += 1;
+        }
+    }
+    Ok(ok_count)
+}
+
+pub(crate) fn list_packages(preferred_ip: Option<&str>) -> Result<Vec<String>, String> {
+    let adb = resolve_adb();
+    let serial = resolve_target(&adb, preferred_ip, None, None, "")?;
+    let raw = run_adb(&adb, &["-s", &serial, "shell", "pm", "list", "packages", "-3"])?;
+    let mut pkgs: Vec<String> = raw
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("package:"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    pkgs.sort();
+    pkgs.dedup();
+    Ok(pkgs)
+}
+
 pub(crate) fn parse_wlan_ip(ip_route_output: &str) -> Option<String> {
     ip_route_output
         .lines()
@@ -511,10 +572,72 @@ fn resolve_target(
     )
 }
 
+#[derive(Default)]
+pub struct MirrorOptions {
+    pub fps: Option<u32>,
+    pub max_size: Option<u32>,
+    pub bitrate: Option<String>,
+    pub turn_screen_off: bool,
+    pub stay_awake: bool,
+    pub no_audio: bool,
+    pub start_app: Option<String>,
+    pub record_path: Option<String>,
+}
+
 fn spawn_scrcpy(scrcpy: &Path, adb: &Path, serial: &str) -> Result<(), String> {
+    spawn_scrcpy_opts(scrcpy, adb, serial, &MirrorOptions::default())
+}
+
+fn spawn_scrcpy_opts(
+    scrcpy: &Path,
+    adb: &Path,
+    serial: &str,
+    opts: &MirrorOptions,
+) -> Result<(), String> {
     let mut cmd = Command::new(scrcpy);
-    cmd.args(["-s", serial])
-        .stdin(Stdio::null())
+    cmd.args(["-s", serial]);
+    if let Some(fps) = opts.fps {
+        if (15..=240).contains(&fps) {
+            cmd.arg(format!("--max-fps={fps}"));
+        }
+    }
+    if let Some(sz) = opts.max_size {
+        if sz >= 480 {
+            cmd.arg(format!("--max-size={sz}"));
+        }
+    }
+    if let Some(br) = &opts.bitrate {
+        let clean = br.trim();
+        if !clean.is_empty() && clean.chars().all(|c| c.is_ascii_alphanumeric()) {
+            cmd.args(["-b", clean]);
+        }
+    }
+    if opts.turn_screen_off {
+        cmd.arg("--turn-screen-off");
+    }
+    if opts.stay_awake {
+        cmd.arg("--stay-awake");
+    }
+    if opts.no_audio {
+        cmd.arg("--no-audio");
+    }
+    if let Some(app_pkg) = &opts.start_app {
+        let pkg = app_pkg.trim();
+        if !pkg.is_empty()
+            && pkg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+        {
+            cmd.arg("--new-display");
+            cmd.arg(format!("--start-app={pkg}"));
+        }
+    }
+    if let Some(rec) = &opts.record_path {
+        if !rec.trim().is_empty() {
+            cmd.arg(format!("--record={}", rec.trim()));
+        }
+    }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     with_tool_env(&mut cmd, scrcpy);
@@ -567,8 +690,36 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
     };
     app.remember_phone_ip(&ip);
 
-    match spawn_scrcpy(&scrcpy, &adb, &serial) {
-        Ok(()) => ok_json(json!({ "ok": true, "serial": serial })),
+    let record_path = if body["record"].as_bool().unwrap_or(false) {
+        let fname = format!("mirror-{}.mp4", crate::state::now_unix());
+        Some(app.inbox.join(fname).to_string_lossy().into_owned())
+    } else {
+        None
+    };
+
+    let opts = MirrorOptions {
+        fps: body["fps"].as_u64().map(|v| v as u32),
+        max_size: body["maxSize"].as_u64().map(|v| v as u32),
+        bitrate: body["bitrate"].as_str().map(String::from),
+        turn_screen_off: body["screenOff"].as_bool().unwrap_or(false),
+        stay_awake: body["stayAwake"].as_bool().unwrap_or(true),
+        no_audio: body["noAudio"].as_bool().unwrap_or(false),
+        start_app: body["startApp"].as_str().map(String::from),
+        record_path,
+    };
+
+    let label = opts
+        .start_app
+        .as_deref()
+        .map(|a| format!("App window: {a}"))
+        .unwrap_or_else(|| "Phone screen mirror".into());
+
+    match spawn_scrcpy_opts(&scrcpy, &adb, &serial, &opts) {
+        Ok(()) => {
+            app.state
+                .add_timeline("mirror", &serial, &label, "Started via scrcpy", "");
+            ok_json(json!({ "ok": true, "serial": serial }))
+        }
         Err(msg) => fail(500, &msg),
     }
 }

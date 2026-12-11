@@ -56,6 +56,12 @@ public class SetupActivity extends Activity {
     private CheckBox clipToggle;
     private CheckBox fileToggle;
     private CheckBox mediaToggle;
+    private CheckBox notifToggle;
+    private CheckBox smsToggle;
+    private CheckBox callsToggle;
+    private CheckBox contactsToggle;
+    private CheckBox storageToggle;
+    private CheckBox mediaCtrlToggle;
     private TextView pairHintView;
     private TextView statusView;
     private TextView clipboardView;
@@ -154,7 +160,35 @@ public class SetupActivity extends Activity {
         Button findPc = button(pairCard, "Find PC on Wi-Fi", true, 0);
         findPc.setOnClickListener(v -> startAutoDiscovery());
 
-        LinearLayout connCard = card(root, "Connection");
+        LinearLayout actionsCard = card(root, "Quick actions & remote");
+        Button remoteBtn = button(actionsCard, "Remote Control, Air Mouse, PC Screen & Deck", true, 0);
+        remoteBtn.setOnClickListener(v -> startActivity(new Intent(this, RemoteActivity.class)));
+
+        Button webHubBtn = button(actionsCard, "Open Full Web Dashboard in Browser", false, dp(8));
+        webHubBtn.setOnClickListener(v -> {
+            if (!cfg.configured()) {
+                Toast.makeText(this, "Connect to a PC first", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cfg.base() + "/#" + cfg.token())));
+        });
+
+        Button pickBtn = button(actionsCard, "Send Files to PC", false, dp(8));
+        pickBtn.setOnClickListener(v -> startActivity(new Intent(this, PickFilesActivity.class)));
+
+        Button camPhotoBtn = button(actionsCard, "Take Photo for PC Clipboard", false, dp(8));
+        camPhotoBtn.setOnClickListener(v -> startActivity(new Intent(this, ContinuityCameraActivity.class).putExtra("mode", "photo")));
+
+        Button camScanBtn = button(actionsCard, "Scan Document (B&W Perspective)", false, dp(8));
+        camScanBtn.setOnClickListener(v -> startActivity(new Intent(this, ContinuityCameraActivity.class).putExtra("mode", "scan")));
+
+        Button voiceBtn = button(actionsCard, "Record Voice Note to PC", false, dp(8));
+        voiceBtn.setOnClickListener(v -> startActivity(new Intent(this, VoiceRecorderActivity.class)));
+
+        Button webcamBtn = button(actionsCard, "Start Phone Webcam Stream", false, dp(8));
+        webcamBtn.setOnClickListener(v -> startActivity(new Intent(this, WebcamActivity.class)));
+
+        LinearLayout connCard = card(root, "Connection & features");
         hostField = field(connCard, "PC address", "auto-detected on Wi-Fi", InputType.TYPE_CLASS_TEXT);
         portField = field(connCard, "Port", "8765", InputType.TYPE_CLASS_NUMBER);
         tokenField = field(connCard, "Pairing token (auto-filled when you click this phone on PC)", "optional if auto-paired", InputType.TYPE_CLASS_TEXT);
@@ -162,6 +196,12 @@ public class SetupActivity extends Activity {
         clipToggle = check(connCard, "Clipboard both ways");
         fileToggle = check(connCard, "Save new PC files to Download/ForwardClash");
         mediaToggle = check(connCard, "Upload new camera photos/videos to the PC");
+        notifToggle = check(connCard, "Sync notifications & OTPs to PC");
+        smsToggle = check(connCard, "Sync SMS & chat threads (opt-in)");
+        callsToggle = check(connCard, "Sync calls & PC dialer (opt-in)");
+        contactsToggle = check(connCard, "Sync contacts for caller ID & search (opt-in)");
+        storageToggle = check(connCard, "Allow PC to browse phone storage (opt-in)");
+        mediaCtrlToggle = check(connCard, "Sync media player controls to PC");
 
         Button save = button(connCard, "Save and start", !cfg.configured() ? false : true, dp(14));
         save.setOnClickListener(v -> save(true));
@@ -197,6 +237,46 @@ public class SetupActivity extends Activity {
         Button sendTile = button(statusCard, "Add Send files to notification tray", false, dp(8));
         sendTile.setOnClickListener(v -> requestTile(
                 new ComponentName(this, SendFilesTileService.class), "Send files", R.drawable.ic_send_tile));
+
+        Button clipTile = button(statusCard, "Add Send clipboard to notification tray", false, dp(8));
+        clipTile.setOnClickListener(v -> requestTile(
+                new ComponentName(this, SendClipboardTileService.class), "Send clipboard", R.drawable.ic_clip_tile));
+
+        Button notifListener = button(statusCard, "Allow Notification Mirror & Media Controls", false, dp(8));
+        notifListener.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+
+        Button commPerms = button(statusCard, "Allow SMS, Call Log & Contacts permissions", false, dp(8));
+        commPerms.setOnClickListener(v -> requestPermissions(new String[]{
+                android.Manifest.permission.READ_SMS,
+                android.Manifest.permission.SEND_SMS,
+                android.Manifest.permission.RECEIVE_SMS,
+                android.Manifest.permission.READ_PHONE_STATE,
+                android.Manifest.permission.READ_CALL_LOG,
+                android.Manifest.permission.ANSWER_PHONE_CALLS,
+                android.Manifest.permission.CALL_PHONE,
+                android.Manifest.permission.READ_CONTACTS
+        }, 2));
+
+        Button allFilesBtn = button(statusCard, "Allow All Files access (for PC Storage Browser)", false, dp(8));
+        allFilesBtn.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        });
+
+        Button dndBtn = button(statusCard, "Allow Do Not Disturb & Brightness toggles", false, dp(8));
+        dndBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            } catch (Exception ignored) {
+            }
+        });
 
         Button notifSettings = button(statusCard, "Notification settings (hide sync notification)", false, dp(8));
         notifSettings.setOnClickListener(v -> openNotificationSettings());
@@ -428,15 +508,23 @@ public class SetupActivity extends Activity {
         clipToggle.setChecked(cfg.clipboard());
         fileToggle.setChecked(cfg.files());
         mediaToggle.setChecked(cfg.camera());
+        notifToggle.setChecked(cfg.notifications());
+        smsToggle.setChecked(cfg.messages());
+        callsToggle.setChecked(cfg.calls());
+        contactsToggle.setChecked(cfg.contacts());
+        storageToggle.setChecked(cfg.storage());
+        mediaCtrlToggle.setChecked(cfg.mediaCtrl());
     }
 
     private void refreshStatus() {
         boolean bridge = isBridgeEnabled();
+        boolean nl = NotifyListenerService.isEnabled(this);
         PowerManager pm = getSystemService(PowerManager.class);
         boolean battery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         String text = "Service: " + (SyncService.running ? "running" : "stopped")
-                + "\nClipboard bridge: " + (bridge ? "on" : "OFF - tap the button below")
-                + "\nBattery: " + (battery ? "unrestricted" : "may be limited - tap the button below")
+                + "\nClipboard / Input bridge: " + (bridge ? "on" : "OFF")
+                + "\nNotification / Media access: " + (nl ? "on" : "OFF")
+                + "\nBattery: " + (battery ? "unrestricted" : "may be limited")
                 + "\n\n" + SyncService.status;
         statusView.setText(text);
 
@@ -517,6 +605,12 @@ public class SetupActivity extends Activity {
             return;
         }
         cfg.save(host, port, token, clipToggle.isChecked(), fileToggle.isChecked(), mediaToggle.isChecked());
+        cfg.setFeature("notifications", notifToggle.isChecked());
+        cfg.setFeature("messages", smsToggle.isChecked());
+        cfg.setFeature("calls", callsToggle.isChecked());
+        cfg.setFeature("contacts", contactsToggle.isChecked());
+        cfg.setFeature("storage", storageToggle.isChecked());
+        cfg.setFeature("mediaCtrl", mediaCtrlToggle.isChecked());
         if (start) {
             startSync();
         }
@@ -603,6 +697,23 @@ public class SetupActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 2) {
+            if (checkSelfPermission(android.Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+                smsToggle.setChecked(true);
+                cfg.setFeature("messages", true);
+            }
+            if (checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+                callsToggle.setChecked(true);
+                cfg.setFeature("calls", true);
+            }
+            if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                contactsToggle.setChecked(true);
+                cfg.setFeature("contacts", true);
+            }
+            SyncService.triggerImmediateSync();
+            refreshStatus();
+            return;
+        }
         boolean media = false;
         for (int i = 0; i < results.length; i++) {
             if (permissions[i].startsWith("android.permission.READ_")

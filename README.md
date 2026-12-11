@@ -45,13 +45,14 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 
 ## Features
 
-- Two-way text and image clipboard sync between Windows and Android.
-- Large file transfers streamed directly to disk (`Downloads\ForwardClash\received` and `Downloads\ForwardClash\send`).
-- Android **Send to PC** share target for sharing photos, videos, files, and links from any app.
-- One-click device connect: discover phones over Wi-Fi/ADB and click the phone's name on your PC to pair without entering tokens or hashes.
-- Wireless Android screen mirroring via `adb` + `scrcpy` (no console window popup on Windows, plus a **Screen mirror** Quick Settings tile in Android's notification tray).
-- System tray control panel on Windows (auto-starts with Windows by default, toggleable anytime).
-- Live CPU, memory, and searchable process viewer for your PC.
+- **Connectivity & pairing:** One-click connect by phone name across router Wi-Fi, mobile hotspot, or USB ADB (`adb reverse`), with Connection Doctor diagnostics and ADB permission helper for Android 15+ OTPs.
+- **Notifications & OTPs:** Live phone notification mirror with app grouping, inline replies, action buttons, 2-way dismiss sync, notification history, and automatic OTP code detection.
+- **Messages, calls & contacts:** Read and send SMS threads, reply to chat notifications, browse phone contacts, see incoming call banners with Answer/Decline/Hang Up/Mute/Speaker controls, place calls from the PC dialer, and auto-pause PC media during ringing.
+- **Clipboard & smart handoff:** Two-way text and PNG image sync, local clipboard history (pinned items, incognito toggle, password-manager exclusion, app exclusion rules, auto-clear OTP timer), smart URL/phone/tracking action chips, Explorer `CF_HDROP` staging, and direct link handoff.
+- **Photos, storage & files:** Stream phone camera roll, screenshots, and albums with full-resolution viewer, browse phone folders over Wi-Fi/USB, share folders directly to `Downloads\ForwardClash\received`, send from File Explorer `Send to -> ForwardClash Phone`, optional LocalSend v2 LAN discovery, and opt-in PC folder browsing from phone.
+- **Screen mirroring, apps & camera:** Wireless and USB `scrcpy` mirroring with 60/120 FPS presets and recording, standalone phone app windows (`--new-display --start-app`), Type on Phone via Accessibility, Continuity Camera + B&W document scan to PC clipboard, Voice Recorder, and live phone webcam preview.
+- **Remote control & Stream Deck:** Native Android Touchpad, Gyroscope Air Mouse, Remote Keyboard, Voice Dictation, Presentation remote (volume buttons change slides), interactive Live PC Screen view, customizable macro Deck, Find My Phone alarm ring, Lock/Sleep PC, Wake-on-LAN, and `forwardclash notify-when` CLI task alerts.
+- **Productivity & multi-OS:** Cross-device searchable Timeline, Command Palette (`Ctrl+Alt+Space` / `Ctrl+K`), slide-out Edge Shelf (`Ctrl+Alt+S`), Windows tray control panel + native notifications, and macOS release builds.
 
 ## Quick start
 
@@ -71,9 +72,9 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 - **Android companion (`ForwardClashSync.apk`):**
   1. Install `ForwardClashSync.apk` and open **ForwardClash** on the phone.
   2. It automatically searches your Wi-Fi for the PC and sends a connection request with your phone's name. Click your phone's name in the Windows tray panel (or Devices tab) to connect automatically.
-  3. Tap **Enable clipboard bridge** and turn on **ForwardClash** under Accessibility so clipboard sync works in the background.
+  3. Tap **Enable clipboard bridge** and turn on **ForwardClash** under Accessibility for background clipboard sync and Type on Phone.
   4. Tap **Allow background (battery)** so Android does not pause background sync.
-  5. Optional: tap **Add Screen mirror to notification tray** and **Add Send files to notification tray** to pin both Quick Settings tiles into your notification shade.
+  5. Optional: pin Quick Settings tiles (**Screen mirror**, **Send files**, **Send clipboard**) and grant optional Notification, SMS, Call Log, Contacts, or All Files permissions only for the features you enable.
 
 ### Hiding the Android sync notification
 

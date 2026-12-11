@@ -1,8 +1,8 @@
 [package]
 name = "forwardclash"
-version = "0.4.4"
+version = "0.5.0"
 edition = "2021"
-description = "Phone and PC over your local Wi-Fi: clipboard, files, processes and screen mirroring"
+description = "Local phone and PC continuity hub: notifications, messages, calls, photos, clipboard, files, remote deck, and screen mirroring"
 repository = "https://github.com/park-bit/ForwardClash"
 readme = "README.md"
 

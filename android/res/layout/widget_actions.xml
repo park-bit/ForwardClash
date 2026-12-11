@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_card"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <Button
+        android:id="@+id/w_clip"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:background="#2563EB"
+        android:text="Clip"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/w_files"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:background="#1A1E26"
+        android:text="Files"
+        android:textAllCaps="false"
+        android:textColor="#F1F3F5"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/w_mirror"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:background="#1A1E26"
+        android:text="Mirror"
+        android:textAllCaps="false"
+        android:textColor="#F1F3F5"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/w_remote"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="#1A1E26"
+        android:text="Remote"
+        android:textAllCaps="false"
+        android:textColor="#F1F3F5"
+        android:textSize="12sp" />
+</LinearLayout>

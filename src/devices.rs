@@ -102,6 +102,7 @@ struct HubState {
     dismissed: Vec<DismissedEntry>,
     adb: Vec<AdbDevice>,
     mdns: Vec<MdnsEntry>,
+    reversed_serials: Vec<String>,
     last_digest: String,
     on_change: Option<fn()>,
 }
@@ -758,6 +759,24 @@ pub fn snapshot(app: &App) -> Vec<DeviceView> {
 
 pub fn refresh_adb(app: &App) {
     let (adb, mdns) = mirror::scan_adb();
+    let usb_serials: Vec<String> = adb
+        .iter()
+        .filter(|d| d.is_usb)
+        .map(|d| d.serial.clone())
+        .collect();
+    let need_reverse = {
+        let mut g = lock(&app.devices.state);
+        g.reversed_serials.retain(|s| usb_serials.contains(s));
+        usb_serials.iter().any(|s| !g.reversed_serials.contains(s))
+    };
+    if need_reverse && mirror::reverse_port_all(app.port).is_ok() {
+        let mut g = lock(&app.devices.state);
+        for s in usb_serials {
+            if !g.reversed_serials.contains(&s) {
+                g.reversed_serials.push(s);
+            }
+        }
+    }
     app.devices.update_adb(adb, mdns);
 }
 
@@ -1017,7 +1036,27 @@ pub fn poll_pair(app: &App, url: &str) -> Reply {
 
 pub fn list_json(app: &App) -> Reply {
     refresh_adb(app);
-    let list: Vec<Value> = snapshot(app).into_iter().map(|d| d.to_json()).collect();
+    let telemetry = app.state.telemetry_map();
+    let list: Vec<Value> = snapshot(app)
+        .into_iter()
+        .map(|d| {
+            let mut val = d.to_json();
+            let key = d.device_id.as_deref().unwrap_or(&d.id);
+            if let Some(obj) = val.as_object_mut() {
+                if let Some(tel) = telemetry.get(key) {
+                    obj.insert("telemetry".into(), tel.clone());
+                    if let Some(bat) = tel["battery"].as_i64() {
+                        obj.insert("battery".into(), json!(bat));
+                    }
+                }
+                obj.insert(
+                    "permissions".into(),
+                    app.state.permissions_for(key).to_json(),
+                );
+            }
+            val
+        })
+        .collect();
     ok_json(json!({
         "devices": list,
         "activeIp": app.last_phone_ip(),
