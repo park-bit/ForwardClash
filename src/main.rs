@@ -340,6 +340,9 @@ fn handle(app: &App, mut req: Request) {
                 (Method::Post, "/api/media/cmd") => hub::media_cmd(app, &mut req),
                 (Method::Get, "/api/phone/apps") => hub::phone_apps(app, &url),
                 (Method::Post, "/api/phone/apps") => hub::post_phone_apps(app, &mut req),
+                (Method::Post, "/api/phone/install-apk") => {
+                    mirror::install_apk(app, &mut req, &url)
+                }
                 (Method::Get, "/api/phone/poll") => hub::phone_poll(app, &req, &url),
                 (Method::Post, "/api/phone/rpc/reply") => hub::phone_rpc_reply(app, &mut req),
                 (Method::Post, "/api/phone/rpc/blob") => hub::phone_rpc_blob(app, &mut req, &url),

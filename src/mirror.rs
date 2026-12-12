@@ -1,6 +1,7 @@
 //! Screen mirroring: the PC runs adb + scrcpy against the phone.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 #[cfg(windows)]
@@ -10,7 +11,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use crate::{fail, ok_json, read_json, App, Reply};
+use crate::{fail, ok_json, query, read_json, App, Reply};
 
 #[cfg(windows)]
 fn no_window(cmd: &mut Command) -> &mut Command {
@@ -680,10 +681,34 @@ pub fn launch_auto(preferred_ip: Option<&str>) -> Result<(), String> {
     spawn_scrcpy(&scrcpy, &adb, &serial)
 }
 
+fn pick_target_ip(app: &App, body: &Value, remote_ip: Option<&str>) -> Option<String> {
+    if let Some(explicit) = body["ip"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(explicit.to_string());
+    }
+    let dev_id = body["deviceId"].as_str().map(str::trim).unwrap_or("");
+    if !dev_id.is_empty() {
+        if let Some(found) = crate::devices::snapshot(app)
+            .into_iter()
+            .find(|d| d.id == dev_id || d.device_id.as_deref() == Some(dev_id))
+        {
+            if let Some(ip) = found.ip {
+                return Some(ip);
+            }
+        }
+    }
+    if let Some(ip) = remote_ip.filter(|s| *s != "127.0.0.1" && *s != "::1") {
+        return Some(ip.to_string());
+    }
+    app.last_phone_ip().or_else(|| {
+        crate::devices::snapshot(app)
+            .into_iter()
+            .find(|d| d.paired && d.ip.is_some())
+            .and_then(|d| d.ip)
+    })
+}
+
 pub fn start(app: &App, req: &mut Request) -> Reply {
-    let Some(ip) = req.remote_addr().map(|a| a.ip().to_string()) else {
-        return fail(400, "no address");
-    };
+    let remote = req.remote_addr().map(|a| a.ip().to_string());
     let Some(body) = read_json(req) else {
         return fail(400, "bad request");
     };
@@ -700,12 +725,15 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
     let connect_port = port(&body["port"]);
     let pair_port = port(&body["pairPort"]);
     let code = body["code"].as_str().unwrap_or("").trim();
+    let ip = pick_target_ip(app, &body, remote.as_deref());
 
-    let serial = match resolve_target(&adb, Some(&ip), connect_port, pair_port, code) {
+    let serial = match resolve_target(&adb, ip.as_deref(), connect_port, pair_port, code) {
         Ok(s) => s,
         Err(msg) => return fail(500, &msg),
     };
-    app.remember_phone_ip(&ip);
+    if let Some(ref resolved_ip) = ip {
+        app.remember_phone_ip(resolved_ip);
+    }
 
     let record_path = if body["record"].as_bool().unwrap_or(false) {
         let fname = format!("mirror-{}.mp4", crate::state::now_unix());
@@ -738,6 +766,52 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
             ok_json(json!({ "ok": true, "serial": serial }))
         }
         Err(msg) => fail(500, &msg),
+    }
+}
+
+pub fn install_apk(app: &App, req: &mut Request, url: &str) -> Reply {
+    let raw_name = query(url, "name").unwrap_or_else(|| "package.apk".into());
+    let name = crate::files::safe_name(&raw_name);
+    if !name.to_ascii_lowercase().ends_with(".apk") {
+        return fail(400, "select a .apk Android package");
+    }
+    let tmp_dir = std::env::temp_dir().join("forwardclash-apk");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let apk_path = tmp_dir.join(&name);
+
+    let mut bytes = Vec::new();
+    if req
+        .as_reader()
+        .take(256 * 1024 * 1024)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.is_empty()
+    {
+        return fail(400, "empty apk payload");
+    }
+    if std::fs::write(&apk_path, &bytes).is_err() {
+        return fail(500, "cannot stage apk locally");
+    }
+
+    let adb = resolve_adb();
+    let preferred = query(url, "ip").or_else(|| app.last_phone_ip());
+    let serial = match resolve_target(&adb, preferred.as_deref(), None, None, "") {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = std::fs::remove_file(&apk_path);
+            return fail(400, &e);
+        }
+    };
+    let path_str = apk_path.to_string_lossy().into_owned();
+    let res = run_adb(&adb, &["-s", &serial, "install", "-r", &path_str]);
+    let _ = std::fs::remove_file(&apk_path);
+    match res {
+        Ok(out) => {
+            app.state
+                .add_timeline("apps", &serial, &format!("Installed {name}"), &out, "");
+            ok_json(json!({ "ok": true, "serial": serial, "output": out.trim() }))
+        }
+        Err(e) => fail(500, &e),
     }
 }
 

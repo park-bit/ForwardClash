@@ -200,10 +200,15 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
         .unwrap_or(true);
 
     let name = safe_name(&raw_name);
-    let target_dir = if rel_dir.is_empty() {
-        app.inbox.clone()
+    let root_dir = if query(url, "box").as_deref() == Some("outbox") {
+        &app.outbox
     } else {
-        app.inbox.join(safe_rel_path(&rel_dir))
+        &app.inbox
+    };
+    let target_dir = if rel_dir.is_empty() {
+        root_dir.clone()
+    } else {
+        root_dir.join(safe_rel_path(&rel_dir))
     };
     let _ = fs::create_dir_all(&target_dir);
 

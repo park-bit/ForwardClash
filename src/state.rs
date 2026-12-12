@@ -185,6 +185,9 @@ impl WolTarget {
 #[derive(Clone, Debug)]
 pub struct AppPrefs {
     pub theme: String,
+    pub mode: String,
+    pub seed: String,
+    pub home_layout: Value,
     pub auto_copy_otp: bool,
     pub clear_copied_otp: bool,
     pub sync_passwords: bool,
@@ -207,7 +210,10 @@ pub struct AppPrefs {
 impl Default for AppPrefs {
     fn default() -> Self {
         Self {
-            theme: "obsidian".into(),
+            theme: "hive".into(),
+            mode: "dark".into(),
+            seed: "honey".into(),
+            home_layout: Value::Null,
             auto_copy_otp: false,
             clear_copied_otp: true,
             sync_passwords: false,
@@ -233,6 +239,9 @@ impl AppPrefs {
     pub fn to_json(&self) -> Value {
         json!({
             "theme": self.theme,
+            "mode": self.mode,
+            "seed": self.seed,
+            "homeLayout": self.home_layout,
             "autoCopyOtp": self.auto_copy_otp,
             "clearCopiedOtp": self.clear_copied_otp,
             "syncPasswords": self.sync_passwords,
@@ -256,9 +265,35 @@ impl AppPrefs {
     pub fn from_json(v: &Value) -> Self {
         let mut prefs = Self::default();
         if let Some(s) = v["theme"].as_str() {
-            if matches!(s, "obsidian" | "graphite" | "amber") {
+            if matches!(
+                s,
+                "hive"
+                    | "bloom"
+                    | "graphite"
+                    | "obsidian"
+                    | "amber"
+                    | "honey"
+                    | "sage"
+                    | "lavender"
+            ) {
                 prefs.theme = s.into();
             }
+        }
+        if let Some(s) = v["mode"].as_str() {
+            if matches!(s, "dark" | "light") {
+                prefs.mode = s.into();
+            }
+        }
+        if let Some(s) = v["seed"].as_str() {
+            if matches!(
+                s,
+                "honey" | "cobalt" | "lavender" | "sage" | "crimson" | "black"
+            ) {
+                prefs.seed = s.into();
+            }
+        }
+        if !v["homeLayout"].is_null() {
+            prefs.home_layout = v["homeLayout"].clone();
         }
         if let Some(b) = v["autoCopyOtp"].as_bool() {
             prefs.auto_copy_otp = b;
