@@ -49,7 +49,7 @@ jobs:
       - name: Fetch adb and scrcpy
         shell: pwsh
         run: |
-          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "ForwardClash-CI" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "ForwardClash-CI"; "Authorization" = "Bearer ${{ github.token }}" }
           $asset = $rel.assets | Where-Object { $_.name -match '^scrcpy-win64-.*\.zip$' } | Select-Object -First 1
           if (-not $asset) { throw "Could not find scrcpy win64 release asset" }
           New-Item -ItemType Directory -Force .ci/tools_tmp | Out-Null

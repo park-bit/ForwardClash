@@ -52,7 +52,9 @@ import java.util.concurrent.Executors;
  */
 public class SyncService extends Service {
     static final String TAG = "ForwardClashSync";
-    static final String CHANNEL = "sync_quiet";
+    /** Visible, silent foreground notice. It must stay visible: phones kill apps
+     *  whose foreground notice is hidden, which silently breaks reconnects. */
+    static final String CHANNEL = "sync_live";
     static final int NOTIF_ID = 1001;
     static final String ACTION_SEND = "dev.forwardclash.sync.SEND";
     static final String ACTION_MIRROR = "dev.forwardclash.sync.MIRROR";
@@ -62,6 +64,9 @@ public class SyncService extends Service {
     static final String ACTION_SHARE_TEXT = "dev.forwardclash.sync.SHARE_TEXT";
     static final String EXTRA_URIS = "uris";
     static final int PAUSED_ID = 1002;
+    private static final int WATCHDOG_ID = 11;
+    /** How often the safety net checks that sync is still alive. */
+    private static final long WATCHDOG_INTERVAL_MS = 4 * 60 * 1000L;
 
     static volatile String status = "Starting";
     static volatile boolean running = false;
@@ -88,13 +93,19 @@ public class SyncService extends Service {
         super.onCreate();
         instance = this;
         cfg = new Config(this);
+        SelfHeal.enforcePreference(this);
+        scheduleWatchdog(this);
+        KeepAliveJobService.schedule(this);
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
+            // Drop legacy channels: the old one was "silent by default" and many
+            // phones then treat the app as a background app and kill it.
             nm.deleteNotificationChannel("sync");
+            nm.deleteNotificationChannel("sync_quiet");
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL, "Background sync", NotificationManager.IMPORTANCE_MIN);
-            channel.setDescription("Quiet background sync with your PC (safe to turn off on Android 13+)");
+                    CHANNEL, "Background sync", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Keeps ForwardClash connected. Leave this notice on for reliable reconnects.");
             channel.setShowBadge(false);
             channel.setSound(null, null);
             channel.enableVibration(false);
@@ -106,6 +117,7 @@ public class SyncService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            cfg.setSyncPaused(true);
             pause();
             return START_NOT_STICKY;
         }
@@ -115,6 +127,15 @@ public class SyncService extends Service {
             nm.cancel(PAUSED_ID);
         }
         startForeground(NOTIF_ID, buildNotification(status), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+
+        if (ACTION_START.equals(action)) {
+            cfg.setSyncPaused(false);
+            scheduleWatchdog(this);
+        } else if (action == null && cfg.syncPaused()) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         if (ACTION_SEND.equals(action)) {
             new Thread(this::sendCurrentClipboard, "forwardclash-send").start();
@@ -185,6 +206,7 @@ public class SyncService extends Service {
     private void pause() {
         alive = false;
         running = false;
+        cancelWatchdog(this);
         if (worker != null) {
             worker.interrupt();
         }
@@ -223,6 +245,7 @@ public class SyncService extends Service {
                     Log.w(TAG, "sync loop running against " + cfg.base());
                 }
                 boolean changed = false;
+                SelfHeal.maybeHeal(this);
                 if (cfg.clipboard()) {
                     changed |= syncClipboard();
                 }
@@ -265,36 +288,52 @@ public class SyncService extends Service {
         });
     }
 
-    private void syncTelemetryAndState() {
-        try {
-            Api.postJson(cfg, "/api/phone/telemetry", PhoneBridge.collectTelemetry(this, cfg));
-            if (cfg.mediaCtrl()) {
+    private void syncTelemetryAndState() throws Exception {
+        Api.postJson(cfg, "/api/phone/telemetry", PhoneBridge.collectTelemetry(this, cfg));
+        // Each part is guarded on its own: one failing source (a media session
+        // without metadata, a revoked permission, ...) must not stop the rest.
+        if (cfg.mediaCtrl()) {
+            try {
                 Api.postJson(cfg, "/api/phone/media", NotifyListenerService.readMediaState(this));
+            } catch (Exception ignored) {
             }
+        }
+        try {
             pushNotificationsAndCallsNow();
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastSlowSyncAt >= 15000) {
-                lastSlowSyncAt = now;
-                if (cfg.calls() || cfg.contacts()) {
-                    Api.postJson(cfg, "/api/phone/calls", PhoneBridge.readCallSnapshot(this, cfg));
-                }
-                if (cfg.messages() || cfg.notifications()) {
-                    List<JSONObject> chats = new ArrayList<>();
-                    NotifyListenerService.snapshot(this, chats);
-                    JSONArray threads = PhoneBridge.readSmsThreads(this, chats);
-                    if (threads.length() > 0) {
-                        Api.postJson(cfg, "/api/phone/messages", new JSONObject().put("threads", threads));
-                    }
-                }
-                if (!appsSynced) {
-                    appsSynced = true;
-                    JSONArray apps = PhoneBridge.listInstalledApps(this);
-                    if (apps.length() > 0) {
-                        Api.postJson(cfg, "/api/phone/apps", new JSONObject().put("apps", apps));
-                    }
-                }
-            }
         } catch (Exception ignored) {
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastSlowSyncAt < 15000) {
+            return;
+        }
+        lastSlowSyncAt = now;
+        if (cfg.calls() || cfg.contacts()) {
+            try {
+                Api.postJson(cfg, "/api/phone/calls", PhoneBridge.readCallSnapshot(this, cfg));
+            } catch (Exception ignored) {
+            }
+        }
+        if (cfg.messages() || cfg.notifications()) {
+            try {
+                List<JSONObject> chats = new ArrayList<>();
+                NotifyListenerService.snapshot(this, chats);
+                JSONArray threads = PhoneBridge.readSmsThreads(this, chats);
+                if (threads.length() > 0) {
+                    Api.postJson(cfg, "/api/phone/messages", new JSONObject().put("threads", threads));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (!appsSynced) {
+            try {
+                appsSynced = true;
+                JSONArray apps = PhoneBridge.listInstalledApps(this);
+                if (apps.length() > 0) {
+                    Api.postJson(cfg, "/api/phone/apps", new JSONObject().put("apps", apps));
+                }
+            } catch (Exception e) {
+                appsSynced = false;
+            }
         }
     }
 
@@ -419,11 +458,14 @@ public class SyncService extends Service {
                 boolean ok = PhoneBridge.deletePhoto(this, p.optString("id", ""));
                 replyRpcJson(rpcId, new JSONObject().put("ok", ok));
             } else if ("storage.list".equals(op)) {
+                requireStorage();
                 replyRpcJson(rpcId, PhoneBridge.listStorage(p.optString("path", "")));
             } else if ("storage.read".equals(op)) {
+                requireStorage();
                 byte[] data = PhoneBridge.readStorageFile(p.optString("path", ""));
                 replyRpcBlob(rpcId, data, "application/octet-stream");
             } else if ("storage.action".equals(op)) {
+                requireStorage();
                 replyRpcJson(rpcId, PhoneBridge.storageAction(p.optString("op", ""), p.optString("path", "")));
             }
         } catch (Exception e) {
@@ -434,6 +476,17 @@ public class SyncService extends Service {
                 } catch (Exception ignored) {
                 }
             }
+        }
+    }
+
+    /**
+     * Storage browsing is the one phone feature with a plain opt-in toggle in
+     * the app, so enforce it instead of trusting the PC to ask nicely.
+     */
+    private void requireStorage() {
+        if (!cfg.storage()) {
+            throw new IllegalStateException(
+                    "Phone storage browsing is off. Turn on 'Allow PC to browse phone storage' in the phone app.");
         }
     }
 
@@ -891,6 +944,54 @@ public class SyncService extends Service {
     static String preview(String text) {
         String flat = text.replace('\n', ' ').replace('\r', ' ').trim();
         return flat.length() > 40 ? flat.substring(0, 40) + "..." : flat;
+    }
+
+    // ---------------------------------------------------------------- watchdog
+
+    /** Arms the reminder alarm that restarts sync if an OEM kills the process. */
+    static void scheduleWatchdog(Context context) {
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        if (alarms == null) {
+            return;
+        }
+        long triggerAt = SystemClock.elapsedRealtime() + WATCHDOG_INTERVAL_MS;
+        PendingIntent intent = watchdogIntent(context);
+        if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) {
+            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, intent);
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, intent);
+        } else {
+            alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, intent);
+        }
+    }
+
+    /** One quick watchdog tick, used when a background start was refused. */
+    static void scheduleWatchdogSoon(Context context, long delayMs) {
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        if (alarms == null) {
+            return;
+        }
+        long triggerAt = SystemClock.elapsedRealtime() + Math.max(1000L, delayMs);
+        PendingIntent intent = watchdogIntent(context);
+        if (Build.VERSION.SDK_INT >= 23) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, intent);
+        } else {
+            alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, intent);
+        }
+    }
+
+    static void cancelWatchdog(Context context) {
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        if (alarms != null) {
+            alarms.cancel(watchdogIntent(context));
+        }
+    }
+
+    private static PendingIntent watchdogIntent(Context context) {
+        Intent intent = new Intent(context, WatchdogReceiver.class)
+                .setAction(WatchdogReceiver.ACTION_WATCHDOG);
+        return PendingIntent.getBroadcast(context, WATCHDOG_ID, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     private static void sleep(long millis) {

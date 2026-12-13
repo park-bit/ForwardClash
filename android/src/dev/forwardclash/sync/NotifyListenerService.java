@@ -37,6 +37,13 @@ public class NotifyListenerService extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         instance = this;
+        // The system binds this listener right after boot, even on phones that
+        // block BOOT_COMPLETED, so it is the most reliable place to heal state.
+        if (!SyncService.running) {
+            SelfHeal.ensureEverything(this);
+        } else {
+            SelfHeal.enforcePreference(this);
+        }
     }
 
     @Override
@@ -47,6 +54,7 @@ public class NotifyListenerService extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        SelfHeal.maybeHeal(this);
         SyncService.triggerImmediateSync();
     }
 

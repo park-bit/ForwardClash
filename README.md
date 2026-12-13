@@ -50,7 +50,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 - **Messages, calls & contacts:** Read and send SMS threads, reply to chat notifications, browse phone contacts, see incoming call banners with Answer/Decline/Hang Up/Mute/Speaker controls, place calls from the PC dialer, and auto-pause PC media during ringing.
 - **Clipboard & smart handoff:** Two-way text and PNG image sync, local clipboard history (pinned items, incognito toggle, password-manager exclusion, app exclusion rules, auto-clear OTP timer), smart URL/phone/tracking action chips, Explorer `CF_HDROP` staging, and direct link handoff.
 - **Photos, storage & files:** Stream phone camera roll, screenshots, and albums with full-resolution viewer, browse phone folders over Wi-Fi/USB, share folders directly to `Downloads\ForwardClash\received`, send from File Explorer `Send to -> ForwardClash Phone`, optional LocalSend v2 LAN discovery, and opt-in PC folder browsing from phone.
-- **Screen mirroring, apps & camera:** Wireless and USB `scrcpy` mirroring with 60/120 FPS presets and recording, standalone phone app windows (`--new-display --start-app`), Type on Phone via Accessibility, Continuity Camera + B&W document scan to PC clipboard, Voice Recorder, and live phone webcam preview.
+- **Screen mirroring, apps & camera:** Wireless and USB `scrcpy` mirroring with 60/120 FPS presets and recording, standalone phone app windows (`--new-display --start-app`), Type on Phone through the accessibility bridge or `adb shell input text` when the bridge is off, Continuity Camera + B&W document scan to PC clipboard, Voice Recorder, and live phone webcam preview.
 - **Remote control & Stream Deck:** Native Android Touchpad, Gyroscope Air Mouse, Remote Keyboard, Voice Dictation, Presentation remote (volume buttons change slides), interactive Live PC Screen view, customizable macro Deck, Find My Phone alarm ring, Lock/Sleep PC, Wake-on-LAN, and `forwardclash notify-when` CLI task alerts.
 - **Productivity & multi-OS:** Cross-device searchable Timeline, Command Palette (`Ctrl+Alt+Space` / `Ctrl+K`), slide-out Edge Shelf (`Ctrl+Alt+S`), Windows tray control panel + native notifications, and macOS release builds.
 
@@ -72,7 +72,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 - **Android companion (`ForwardClashSync.apk`):**
   1. Install `ForwardClashSync.apk` and open **ForwardClash** on the phone.
   2. It automatically searches your Wi-Fi for the PC and sends a connection request with your phone's name. Click your phone's name in the Windows tray panel (or Devices tab) to connect automatically.
-  3. Tap **Enable clipboard bridge** and turn on **ForwardClash** under Accessibility for background clipboard sync and Type on Phone.
+  3. Optional: tap **Enable clipboard bridge** only if you need background clipboard capture or Type on Phone. It uses Accessibility, and Google Pay/BHIM refuse payments while it is on.
   4. Tap **Allow background (battery)** so Android does not pause background sync.
   5. Optional: pin Quick Settings tiles (**Screen mirror**, **Send files**, **Send clipboard**) and grant optional Notification, SMS, Call Log, Contacts, or All Files permissions only for the features you enable.
 
@@ -114,6 +114,25 @@ Build and optionally install the Android APK:
 powershell -ExecutionPolicy Bypass -File android\build.ps1
 powershell -ExecutionPolicy Bypass -File android\build.ps1 -Install
 ```
+
+Grant one extra permission after the first install. It lets the phone keep
+background sync running and, if you opt in, put its accessibility bridge back
+by itself:
+
+```powershell
+adb shell pm grant dev.forwardclash.sync android.permission.WRITE_SECURE_SETTINGS
+```
+
+> **Accessibility and UPI apps:** Google Pay, BHIM and PhonePe block payments
+> while any unverified accessibility service is on. The bridge is therefore
+> **off by default**. Everything else (notifications, SMS, calls, contacts,
+> photos, files, clipboard from PC) works without it. Phone storage browsing
+> stays off until you tick *Allow PC to browse phone storage* in the phone app.
+> Turn on *Keep accessibility bridge alive* in the phone app only when you need
+> typing
+> on the phone or background clipboard capture, and turn it back off when you
+> are done. Without it, Type on Phone falls back to `adb shell input text` when
+> the phone is attached to the PC.
 
 Pushing a version tag such as `v0.4.0` triggers GitHub Actions to run `cargo fmt --check`, `cargo clippy`, `cargo test`, build Windows + Android artifacts, generate `SHA256SUMS.txt`, and publish the GitHub Release.
 

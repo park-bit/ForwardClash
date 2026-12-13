@@ -45,6 +45,23 @@ public class ClipAccessibilityService extends AccessibilityService {
         clipboard.addPrimaryClipChangedListener(listener);
         Log.w(TAG, "clipboard bridge connected");
         SyncService.status = "Clipboard bridge ready";
+        // The accessibility service is started by Android at boot and is rebound
+        // whenever it is killed, so use that wake-up to make sure background sync
+        // is up too - without the user opening the app.
+        SyncService.scheduleWatchdog(this);
+        if (cfg.configured() && !cfg.syncPaused() && !SyncService.running) {
+            try {
+                Context ctx = getApplicationContext();
+                Intent service = new Intent(ctx, SyncService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(service);
+                } else {
+                    ctx.startService(service);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "could not restart sync after accessibility connect", e);
+            }
+        }
     }
 
     @Override
@@ -71,28 +88,35 @@ public class ClipAccessibilityService extends AccessibilityService {
     static boolean injectText(String text, boolean pressEnter) {
         ClipAccessibilityService svc = instance;
         if (svc == null) {
+            Log.w(TAG, "type-on-phone ignored: accessibility service is not connected");
             return false;
         }
         svc.handler.post(() -> {
             AccessibilityNodeInfo root = svc.getRootInActiveWindow();
             if (root == null) {
+                Log.w(TAG, "type-on-phone ignored: no active window content");
                 return;
             }
             AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            if (focus != null && text != null && !text.isEmpty()) {
+            if (focus == null) {
+                Log.w(TAG, "type-on-phone ignored: no focused input field");
+                return;
+            }
+            if (text != null && !text.isEmpty()) {
                 CharSequence existing = focus.getText();
                 String combined = (existing == null || existing.length() == 0)
                         ? text
                         : existing.toString() + text;
                 Bundle args = new Bundle();
                 args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined);
-                focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                boolean ok = focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                Log.w(TAG, "type-on-phone set text: " + ok + " (" + text.length() + " chars)");
             }
             if (pressEnter) {
                 AccessibilityNodeInfo sendBtn = findSendButton(root);
                 if (sendBtn != null) {
                     sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                } else if (focus != null && Build.VERSION.SDK_INT >= 30) {
+                } else if (Build.VERSION.SDK_INT >= 30) {
                     focus.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
                 }
             }

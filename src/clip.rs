@@ -168,11 +168,19 @@ pub fn get_thumb(app: &App, url: &str) -> Reply {
 
 pub fn set_text(app: &App, req: &mut Request) -> Reply {
     let source = header_val(req, "X-Device-Name").unwrap_or_else(|| "Device".into());
+    // A phone posts its own clipboard here. Anything without a device id came
+    // from the PC UI, which promises to put the text on both clipboards.
+    let from_phone = header_val(req, "X-Device-Id").is_some();
     let Some(text) = read_json(req).and_then(|v| v["text"].as_str().map(String::from)) else {
         return fail(400, "expected {\"text\": ...} under 2 MB");
     };
     match with_clipboard(app, |cb| cb.set_text(text.clone())) {
         Some(()) => {
+            if !from_phone {
+                let _ = app
+                    .state
+                    .enqueue_command("*", "clip.push", json!({ "text": text }));
+            }
             app.state
                 .record_clip("text", &text, "", &source, false, None);
             let entities = extract_entities(&text);

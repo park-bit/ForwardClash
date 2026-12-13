@@ -117,11 +117,22 @@ final class PhoneBridge {
 
             JSONArray missing = new JSONArray();
             if (!NotifyListenerService.isEnabled(ctx)) missing.put("notifications");
-            if (!assist) missing.put("accessibility");
+            // Accessibility is deliberately not reported as missing: keeping
+            // it off is the correct state for UPI apps like Google Pay/BHIM.
+            out.put("accessibility", assist);
             if (!hasPerm(ctx, Manifest.permission.READ_SMS)) missing.put("sms");
             if (!hasPerm(ctx, Manifest.permission.READ_CALL_LOG)) missing.put("calls");
             if (!hasPerm(ctx, Manifest.permission.READ_CONTACTS)) missing.put("contacts");
             out.put("missingPerms", missing);
+            JSONObject flags = new JSONObject();
+            flags.put("messages", cfg.messages());
+            flags.put("calls", cfg.calls());
+            flags.put("contacts", cfg.contacts());
+            flags.put("storage", cfg.storage());
+            flags.put("notifications", cfg.notifications());
+            flags.put("clipboard", cfg.clipboard());
+            flags.put("files", cfg.files());
+            out.put("features", flags);
         } catch (Exception ignored) {
         }
         return out;

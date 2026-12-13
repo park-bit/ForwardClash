@@ -353,8 +353,23 @@ pub fn phone_type(app: &App, req: &mut Request) -> Reply {
         return fail(400, "expected JSON");
     };
     let dev = body["deviceId"].as_str().unwrap_or("*").to_string();
-    let id = app.state.enqueue_command(&dev, "type.text", body);
-    ok_json(json!({ "ok": true, "id": id }))
+    let text = body["text"].as_str().unwrap_or("").to_string();
+    let enter = body["enter"].as_bool().unwrap_or(false);
+    let bridge_on = app
+        .state
+        .telemetry_map()
+        .values()
+        .any(|v| v["powerTier"].as_str() == Some("assist"));
+    if bridge_on {
+        let id = app.state.enqueue_command(&dev, "type.text", body);
+        return ok_json(json!({ "ok": true, "id": id, "via": "accessibility" }));
+    }
+    // The accessibility bridge is off (UPI apps need it off), so type through
+    // adb instead. This needs the phone attached to this PC over adb.
+    match crate::mirror::adb_input_text(&text, enter) {
+        Ok(()) => ok_json(json!({ "ok": true, "via": "adb" })),
+        Err(e) => fail(409, &format!("Accessibility bridge is off and adb typing failed: {e}. Turn on 'Keep accessibility bridge alive' in the phone app if you need this.")),
+    }
 }
 
 pub fn post_phone_media(app: &App, req: &mut Request) -> Reply {

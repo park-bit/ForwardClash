@@ -49,7 +49,9 @@
   function loadStoredToken() {
     const hash = new URLSearchParams(location.hash.slice(1));
     const q = new URLSearchParams(location.search);
-    if (adoptToken(hash.get('token') || q.get('token'))) {
+    const fragment = location.hash.slice(1);
+    const rawToken = /^[a-f0-9]{16,}$/i.test(fragment) ? fragment : '';
+    if (adoptToken(hash.get('token') || rawToken || q.get('token') || q.get('t'))) {
       history.replaceState(null, '', location.pathname);
       return;
     }
@@ -88,7 +90,8 @@
   function setStatus(kind, text) {
     const pill = $('status');
     pill.className = 'status-pill ' + (kind || '');
-    $('statusText').textContent = text;
+    const label = $('statusText');
+    if (label.textContent !== text) label.textContent = text;
   }
 
   function el(tag, cls, text) {
@@ -261,6 +264,7 @@
     if (next !== 'home') setCustomizeMode(false);
 
     if (next === 'messages') loadThreads();
+    if (next === 'mirror') loadPhoneApps(false);
     if (next === 'photos') { loadFiles(); loadPhonePhotos(); }
     if (next === 'pc') loadProcesses();
     if (next === 'timeline') loadTimeline();
@@ -333,18 +337,26 @@
   }
 
   /* DATA REFRESH */
+  function isPhoneSyncing(telemetry) {
+    return Date.now() / 1000 - (telemetry?.updatedAt ?? 0) < 20;
+  }
+
   async function refreshAll() {
     if (!token) return;
     try {
       const [ov, devRes] = await Promise.all([apiJson('/api/overview'), apiJson('/api/devices')]);
       overviewCache = ov || {};
       devicesCache = devRes || { devices: [] };
-      const paired = (devicesCache.devices || []).find(d => d.paired);
-      setStatus('ok', paired ? 'Connected' : 'Ready');
+      const telemetry = ov.telemetry || {};
+      const syncing = Object.values(telemetry).some(isPhoneSyncing);
+      const paired = (devicesCache.devices || []).some(d => d.paired);
+      if (syncing) setStatus('ok', 'Connected');
+      else if (paired) setStatus('', 'Waiting for phone');
+      else setStatus('ok', 'Ready');
       $('btnRefreshDevices').classList.remove('spinning');
       renderIsland(ov.island || {});
-      renderDevices(devicesCache);
-      renderTelemetry(ov.telemetry || {});
+      renderDevices(devicesCache, telemetry);
+      renderTelemetry(telemetry);
       renderPhoneMedia(ov.phoneMedia || {});
       renderNotifications(ov.notifications || {});
       renderCalls(ov.calls || {});
@@ -356,9 +368,10 @@
       renderTasks(ov.tasks || []);
       renderPrefs(ov.prefs || {}, ov.permissions || {}, devicesCache.devices || []);
       if (activeTab === 'guide') renderFeaturesGuide();
-      await refreshClip();
+      await refreshClip().catch(e => { $('clipInText').textContent = e.message; });
+      return true;
     } catch (e) {
-      if (e.message !== 'Unauthorized') setStatus('err', 'Reconnecting');
+      if (e.message !== 'Unauthorized') setStatus('err', 'Desktop unavailable');
     }
   }
 
@@ -408,7 +421,7 @@
     ring.style.stroke = p < 20 ? 'var(--err)' : 'var(--ok)';
   }
 
-  function renderDevices(data) {
+  function renderDevices(data, telemetry) {
     const list = data.devices || [];
     const box = $('homeDevices');
     clear(box);
@@ -418,7 +431,7 @@
       const fName = friendlyDeviceName(active);
       $('heroPhoneName').textContent = fName;
       const modeLabel = active.usb && active.wifi ? 'USB and Wi-Fi' : active.usb ? 'USB' : 'Wi-Fi';
-      $('heroPhoneSub').textContent = active.paired ? `${modeLabel} connected` : 'Discovered on network';
+      $('heroPhoneSub').textContent = active.paired ? 'Paired phone' : 'Discovered on network';
       $('activeIpNote').textContent = active.ip ? active.ip : modeLabel;
       $('topDevPill').textContent = fName;
       $('topDevPill').hidden = false;
@@ -450,7 +463,8 @@
       const av = el('div', 'av' + (d.paired ? ' p' : ''), initials(fName));
       const info = el('div', 'row-info');
       info.appendChild(el('strong', '', fName));
-      const meta = [d.paired ? 'Connected' : (d.pending ? 'Tap to pair' : 'Available')];
+      const status = isPhoneSyncing(telemetry[d.deviceId]) ? 'Connected' : 'Paired';
+      const meta = [d.paired ? status : (d.pending ? 'Tap to pair' : 'Available')];
       if (d.ip) meta.push(d.ip);
       if (d.usb) meta.push('USB');
       info.appendChild(el('span', '', meta.join(' / ')));
@@ -666,9 +680,13 @@
   $('homeTypeSendBtn').onclick = async () => {
     const text = $('homeTypeInput').value;
     if (!text) return;
-    await apiJson('/api/phone/type', { text, enter: false });
-    $('homeTypeInput').value = '';
-    say('Typed on phone');
+    try {
+      const res = await apiJson('/api/phone/type', { text, enter: false });
+      $('homeTypeInput').value = '';
+      say(res.via === 'adb' ? 'Typed on phone (adb)' : 'Typed on phone');
+    } catch (e) {
+      say(e.message, 'err');
+    }
   };
 
   /* NOTIFICATIONS WITH UNDO DISMISS & APP FILTERS */
@@ -886,7 +904,7 @@
       return;
     }
     list.forEach(t => {
-      const title = t.contact || t.address || 'Conversation';
+      const title = t.name || t.contact || t.address || 'Conversation';
       const it = el('div', 'feed-item' + (activeThread && activeThread.threadId === t.threadId ? ' on' : ''));
       it.appendChild(el('div', 'av', initials(title)));
       const info = el('div', 'row-info');
@@ -900,19 +918,19 @@
 
   async function openThread(t) {
     activeThread = t;
-    const title = t.contact || t.address || 'Conversation';
+    const title = t.name || t.contact || t.address || 'Conversation';
     $('msgThreadAv').textContent = initials(title);
     $('msgThreadTitle').textContent = title;
     $('msgThreadApp').textContent = `${t.app || 'SMS'} ${t.address ? '/ ' + t.address : ''}`;
     $('msgCallPersonBtn').hidden = !t.address;
     $('msgCallPersonBtn').onclick = () => apiJson('/api/phone/calls/action', { op: 'dial', number: t.address }).then(() => say('Dialing ' + t.address));
-    const qs = `?threadId=${encodeURIComponent(t.threadId)}&deviceId=${encodeURIComponent(t.deviceId || '')}`;
+    const qs = `?id=${encodeURIComponent(t.threadId)}&deviceId=${encodeURIComponent(t.deviceId || '')}`;
     const data = await apiJson('/api/phone/messages/thread' + qs).catch(() => ({ messages: [] }));
     const body = $('msgBody');
     clear(body);
     (data.messages || []).forEach(m => {
       const b = el('div', 'bubble ' + (m.outgoing ? 'out' : 'in'));
-      b.appendChild(document.createTextNode(m.body || ''));
+      b.appendChild(document.createTextNode(m.text || m.body || ''));
       const sm = el('small', '', fmtTime(m.ts));
       b.appendChild(sm);
       body.appendChild(b);
@@ -938,17 +956,18 @@
     await apiJson('/api/phone/messages/send', { op: 'send', address, text });
     $('newMsgBar').hidden = true;
     $('newMsgText').value = '';
-    say('Sent SMS via phone');
+    say('SMS queued on PC');
   };
   async function sendThreadReply() {
     if (!activeThread) return;
     const text = $('msgComposer').value.trim();
     if (!text) return;
     await apiJson('/api/phone/messages/send', {
-      op: activeThread.source === 'notification' ? 'reply' : 'send',
+      op: activeThread.notifKey ? 'reply_chat' : 'send',
       threadId: activeThread.threadId,
       address: activeThread.address,
-      notifKey: activeThread.notifKey,
+      deviceId: activeThread.deviceId,
+      key: activeThread.notifKey,
       text
     });
     $('msgComposer').value = '';
@@ -998,7 +1017,7 @@
     const q = ($('contactSearch').value || '').toLowerCase();
     const recentBox = $('callLogList');
     clear(recentBox);
-    (c.log || []).filter(entry => !q || `${entry.name || ''} ${entry.number || ''}`.toLowerCase().includes(q)).forEach(entry => {
+    (c.logs || []).filter(entry => !q || `${entry.name || ''} ${entry.number || ''}`.toLowerCase().includes(q)).forEach(entry => {
       const it = el('div', 'feed-item');
       it.appendChild(el('div', 'av', initials(entry.name || entry.number || 'C')));
       const info = el('div', 'row-info');
@@ -1060,19 +1079,22 @@
     const r = await api(url).catch(() => null);
     if (r && r.ok) {
       const b = await r.blob();
-      imgEl.src = URL.createObjectURL(b);
+      const objectUrl = URL.createObjectURL(b);
+      imgEl.onload = imgEl.onerror = () => URL.revokeObjectURL(objectUrl);
+      imgEl.src = objectUrl;
     }
   }
 
   async function loadPhonePhotos() {
     const data = await apiJson('/api/phone/photos?album=' + encodeURIComponent(activeAlbum) + '&limit=60').catch(() => ({ photos: [] }));
-    photosList = data.photos || [];
+    photosList = data.items || data.photos || [];
     const container = $('photosGrid');
     clear(container);
     if (!photosList.length) {
       container.appendChild(el('div', 'empty', 'No photos loaded yet. Grant Media access on your phone and click Refresh gallery.'));
       return;
     }
+    const thumbnails = [];
     const byDay = new Map();
     photosList.forEach((p, idx) => {
       const label = fmtDayHeader(p.ts || p.dateAdded);
@@ -1088,7 +1110,7 @@
         const tile = el('div', 'photo-tile' + (photoSelectMode ? ' selectable' : '') + (selectedPhotoIds.has(p.id) ? ' selected' : ''));
         const img = el('img');
         img.alt = p.name || 'Photo';
-        loadAuthImg(img, '/api/phone/photo/thumb?id=' + encodeURIComponent(p.id));
+        thumbnails.push({ img, id: p.id });
         const chk = el('div', 'photo-check');
         chk.innerHTML = '<svg style="width:14px;height:14px"><use href="#i-check"/></svg>';
         tile.append(img, chk);
@@ -1108,6 +1130,14 @@
       grp.appendChild(grid);
       container.appendChild(grp);
     });
+    async function loadThumbnails() {
+      while (thumbnails.length && activeTab === 'photos') {
+        const { img, id } = thumbnails.shift();
+        if (!img.isConnected) return;
+        await loadAuthImg(img, '/api/phone/photo/thumb?id=' + encodeURIComponent(id));
+      }
+    }
+    await Promise.all([loadThumbnails(), loadThumbnails()]);
   }
 
   function openPhotoViewer(idx) {
@@ -1183,10 +1213,24 @@
   async function browsePhoneStorage(path) {
     storagePath = path || '/sdcard';
     $('storPathInput').value = storagePath;
-    const data = await apiJson('/api/phone/storage?path=' + encodeURIComponent(storagePath)).catch(() => ({ entries: [] }));
+    const requestedPath = storagePath;
     const box = $('storEntries');
+    let data;
+    try {
+      data = await apiJson('/api/phone/storage?path=' + encodeURIComponent(requestedPath));
+    } catch (e) {
+      if (requestedPath !== storagePath) return;
+      clear(box);
+      const feedback = el('div', 'empty', e.message);
+      feedback.setAttribute('role', 'status');
+      box.appendChild(feedback);
+      return;
+    }
+    if (requestedPath !== storagePath) return;
     clear(box);
-    (data.entries || []).forEach(it => {
+    const entries = data.entries || [];
+    if (!entries.length) box.appendChild(el('div', 'empty', 'This folder is empty.'));
+    entries.forEach(it => {
       const row = el('div', 'row-item' + (it.isDir ? ' click' : ''));
       const info = el('div', 'row-info');
       info.appendChild(el('strong', '', it.name));
@@ -1383,8 +1427,8 @@
     if (apk) installApkFile(apk);
   };
 
-  async function loadPhoneApps() {
-    const d = await apiJson('/api/phone/apps?refresh=1').catch(() => ({ apps: [] }));
+  async function loadPhoneApps(refresh = true) {
+    const d = await apiJson(refresh ? '/api/phone/apps?refresh=1' : '/api/phone/apps').catch(() => ({ apps: [] }));
     appsCache = d.apps || [];
     renderPhoneApps();
   }
@@ -1465,8 +1509,12 @@
     apiJson('/api/mirror', body).then(() => say('Started screen mirror')).catch(e => say(e.message, 'err'));
   };
 
-  $('typeSendBtn').onclick = () => apiJson('/api/phone/type', { text: $('typePhoneBox').value, enter: false }).then(() => { $('typePhoneBox').value = ''; say('Typed on phone'); });
-  $('typeSendEnterBtn').onclick = () => apiJson('/api/phone/type', { text: $('typePhoneBox').value, enter: true }).then(() => { $('typePhoneBox').value = ''; say('Sent with Enter'); });
+  $('typeSendBtn').onclick = () => apiJson('/api/phone/type', { text: $('typePhoneBox').value, enter: false })
+    .then(res => { $('typePhoneBox').value = ''; say(res.via === 'adb' ? 'Typed on phone (adb)' : 'Typed on phone'); })
+    .catch(e => say(e.message, 'err'));
+  $('typeSendEnterBtn').onclick = () => apiJson('/api/phone/type', { text: $('typePhoneBox').value, enter: true })
+    .then(res => { $('typePhoneBox').value = ''; say(res.via === 'adb' ? 'Sent with Enter (adb)' : 'Sent with Enter'); })
+    .catch(e => say(e.message, 'err'));
   $('typePastePcBtn').onclick = () => apiJson('/api/clip').then(c => { if (c.text) $('typePhoneBox').value = c.text; });
 
   $('webcamStartBtn').onclick = async () => {
@@ -1649,7 +1697,7 @@
     const kind = $('tlKind').value || 'all';
     const q = encodeURIComponent($('tlSearch').value || '');
     const data = await apiJson(`/api/timeline?kind=${kind}&q=${q}`).catch(() => ({ events: [] }));
-    const list = data.events || [];
+    const list = data.items || data.events || [];
     const hBox = $('homeTimeline');
     clear(hBox);
     if (!list.length) hBox.appendChild(el('div', 'empty', 'No recent activity'));
@@ -1704,7 +1752,7 @@
       const info = el('div', 'row-info');
       info.appendChild(el('strong', '', p.name));
       info.appendChild(el('span', '', `PID ${p.pid}`));
-      row.append(info, el('span', 'chip subtle', `${Math.round(p.mem || 0)} MB`));
+      row.append(info, el('span', 'chip subtle', `${Math.round((p.mem || 0) / 1048576)} MiB`));
       box.appendChild(row);
     });
   }
@@ -2075,7 +2123,11 @@
   $('closePairModal').onclick = () => { $('auth').hidden = true; };
   $('reqPairBtn').onclick = submitPairRequest;
   $('useTokBtn').onclick = () => { if (adoptToken($('manualTokInput').value.trim())) activateSession(); };
-  $('btnRefreshDevices').onclick = () => refreshAll().then(() => say('Synced devices'));
+  const refreshOverview = async () => {
+    if (await refreshAll()) say('Overview refreshed');
+  };
+  $('btnRefreshDevices').onclick = refreshOverview;
+  $('btnRefreshOverview').onclick = refreshOverview;
 
   document.querySelectorAll('.nav-btn').forEach(b => { b.onclick = () => switchTab(b.dataset.tab); });
 

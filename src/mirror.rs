@@ -324,6 +324,35 @@ pub(crate) fn list_adb_devices() -> Vec<AdbDevice> {
     scan_adb().0
 }
 
+/// Types into the focused field over adb. Used when the accessibility bridge
+/// is off, since Google Pay and BHIM refuse to run while it is on.
+pub(crate) fn adb_input_text(text: &str, enter: bool) -> Result<(), String> {
+    if text.is_empty() && !enter {
+        return Ok(());
+    }
+    let dev = list_adb_devices()
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no adb device attached".to_string())?;
+    let adb = resolve_adb();
+    if !text.is_empty() {
+        let escaped = text.replace(' ', "%s").replace('\'', "'\\''");
+        let cmd = format!("input text '{escaped}'");
+        let out = run_adb(&adb, &["-s", &dev.serial, "shell", &cmd])?;
+        let lower = out.to_ascii_lowercase();
+        if lower.contains("error") || lower.contains("exception") {
+            return Err(out.trim().to_string());
+        }
+    }
+    if enter {
+        run_adb(
+            &adb,
+            &["-s", &dev.serial, "shell", "input", "keyevent", "66"],
+        )?;
+    }
+    Ok(())
+}
+
 pub(crate) fn reverse_port_all(port: u16) -> Result<usize, String> {
     let adb = resolve_adb();
     let devs = scan_adb().0;

@@ -1,6 +1,8 @@
 package dev.forwardclash.sync;
 
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.StatusBarManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -62,6 +64,7 @@ public class SetupActivity extends Activity {
     private CheckBox contactsToggle;
     private CheckBox storageToggle;
     private CheckBox mediaCtrlToggle;
+    private CheckBox a11yToggle;
     private TextView pairHintView;
     private TextView statusView;
     private TextView clipboardView;
@@ -88,6 +91,10 @@ public class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        SelfHeal.enforcePreference(this);
+        if (cfg.configured() && !cfg.syncPaused() && !SyncService.running) {
+            startSync();
+        }
         refreshStatus();
     }
 
@@ -202,6 +209,8 @@ public class SetupActivity extends Activity {
         contactsToggle = check(connCard, "Sync contacts for caller ID & search (opt-in)");
         storageToggle = check(connCard, "Allow PC to browse phone storage (opt-in)");
         mediaCtrlToggle = check(connCard, "Sync media player controls to PC");
+        a11yToggle = check(connCard,
+                "Keep accessibility bridge alive (typing on phone; blocks UPI apps)");
 
         Button save = button(connCard, "Save and start", !cfg.configured() ? false : true, dp(14));
         save.setOnClickListener(v -> save(true));
@@ -278,7 +287,7 @@ public class SetupActivity extends Activity {
             }
         });
 
-        Button notifSettings = button(statusCard, "Notification settings (hide sync notification)", false, dp(8));
+        Button notifSettings = button(statusCard, "Notification settings (keep sync notice on)", false, dp(8));
         notifSettings.setOnClickListener(v -> openNotificationSettings());
 
         LinearLayout testCard = card(root, "Test");
@@ -514,6 +523,7 @@ public class SetupActivity extends Activity {
         contactsToggle.setChecked(cfg.contacts());
         storageToggle.setChecked(cfg.storage());
         mediaCtrlToggle.setChecked(cfg.mediaCtrl());
+        a11yToggle.setChecked(cfg.a11yKeepAlive());
     }
 
     private void refreshStatus() {
@@ -521,10 +531,20 @@ public class SetupActivity extends Activity {
         boolean nl = NotifyListenerService.isEnabled(this);
         PowerManager pm = getSystemService(PowerManager.class);
         boolean battery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        NotificationManager nmgr = getSystemService(NotificationManager.class);
+        NotificationChannel notice = nmgr == null ? null : nmgr.getNotificationChannel(SyncService.CHANNEL);
+        boolean noticeOn = notice == null || notice.getImportance() != NotificationManager.IMPORTANCE_NONE;
         String text = "Service: " + (SyncService.running ? "running" : "stopped")
-                + "\nClipboard / Input bridge: " + (bridge ? "on" : "OFF")
-                + "\nNotification / Media access: " + (nl ? "on" : "OFF")
+                + "\nClipboard / Input bridge: " + (bridge ? "on" : "off")
+                + "\nNotification / Media access: " + (nl ? "on" : "off")
                 + "\nBattery: " + (battery ? "unrestricted" : "may be limited")
+                + "\nSync notice: " + (noticeOn ? "on" : "off - phone may stop sync")
+                + "\nAuto-recover: " + (cfg.a11yKeepAlive()
+                        ? (SelfHeal.canWriteSecureSettings(this) ? "armed" : "off (needs one adb grant)")
+                        : "off")
+                + (bridge
+                        ? "\n\nGoogle Pay / BHIM will refuse payments while the bridge is on.\nTurn it off in the row above when you need UPI."
+                        : "\n\nNotifications, SMS, calls, photos, files and clipboard-from-PC work without the bridge.")
                 + "\n\n" + SyncService.status;
         statusView.setText(text);
 
@@ -611,7 +631,20 @@ public class SetupActivity extends Activity {
         cfg.setFeature("contacts", contactsToggle.isChecked());
         cfg.setFeature("storage", storageToggle.isChecked());
         cfg.setFeature("mediaCtrl", mediaCtrlToggle.isChecked());
+        cfg.setA11yKeepAlive(a11yToggle.isChecked());
+        if (a11yToggle.isChecked()) {
+            // Re-arm a flag the ROM cleared; if the bridge is not listed at
+            // all, send the user to Android Settings instead of enabling it
+            // silently behind their back.
+            SelfHeal.restoreAccessibility(this);
+            if (!SelfHeal.accessibilityArmed(this)) {
+                openAccessibilitySettings();
+            }
+        } else {
+            SelfHeal.disableAccessibility(this);
+        }
         if (start) {
+            cfg.setSyncPaused(false);
             startSync();
         }
         refreshStatus();
@@ -630,6 +663,12 @@ public class SetupActivity extends Activity {
     // --------------------------------------------------------------- settings
 
     private void openAccessibilitySettings() {
+        // Tapping the button is the opt-in: otherwise enforcement would switch
+        // the bridge straight back off. The checkbox stays in sync.
+        cfg.setA11yKeepAlive(true);
+        if (a11yToggle != null) {
+            a11yToggle.setChecked(true);
+        }
         Toast.makeText(this, "Find ForwardClash in the list and turn it on", Toast.LENGTH_LONG).show();
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));

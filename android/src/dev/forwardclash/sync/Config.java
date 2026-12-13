@@ -58,6 +58,14 @@ final class Config {
         return "http://" + host() + ":" + port();
     }
 
+    boolean syncPaused() {
+        return prefs.getBoolean("syncPaused", false);
+    }
+
+    void setSyncPaused(boolean paused) {
+        prefs.edit().putBoolean("syncPaused", paused).apply();
+    }
+
     boolean configured() {
         return !host().isEmpty() && token().length() == 32;
     }
@@ -79,15 +87,17 @@ final class Config {
     }
 
     boolean messages() {
-        return prefs.getBoolean("messages", false);
+        // On by default: the senders still check READ_SMS, so nothing is read
+        // until the permission is granted.
+        return prefs.getBoolean("messages", true);
     }
 
     boolean calls() {
-        return prefs.getBoolean("calls", false);
+        return prefs.getBoolean("calls", true);
     }
 
     boolean contacts() {
-        return prefs.getBoolean("contacts", false);
+        return prefs.getBoolean("contacts", true);
     }
 
     boolean storage() {
@@ -96,6 +106,18 @@ final class Config {
 
     boolean mediaCtrl() {
         return prefs.getBoolean("mediaCtrl", true);
+    }
+
+    /**
+     * Off by default. Keeping the accessibility bridge armed makes UPI apps
+     * (Google Pay, BHIM, PhonePe) refuse to run, so it is strictly opt-in.
+     */
+    boolean a11yKeepAlive() {
+        return prefs.getBoolean("a11yKeepAlive", false);
+    }
+
+    void setA11yKeepAlive(boolean on) {
+        prefs.edit().putBoolean("a11yKeepAlive", on).apply();
     }
 
     void setFeature(String key, boolean enabled) {
