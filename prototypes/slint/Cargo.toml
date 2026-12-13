@@ -1,0 +1,9 @@
+[package]
+name = "backdrop-slint"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+slint = { version = "=1.12.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-2", "unstable-winit-030"] }
+window-vibrancy = "0.6"

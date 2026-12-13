@@ -1,0 +1,9 @@
+[package]
+name = "backdrop-iced"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+iced = { version = "=0.13.1", features = ["tokio"] }
+window-vibrancy = "0.6"

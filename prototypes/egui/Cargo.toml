@@ -1,0 +1,9 @@
+[package]
+name = "backdrop-egui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+eframe = "=0.31.1"
+window-vibrancy = "0.6"
