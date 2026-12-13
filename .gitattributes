@@ -7,3 +7,5 @@
 *.svg text eol=lf
 *.webmanifest text eol=lf
 *.md text eol=lf
+vendor/** -text !eol
+third_party/scrcpy-win64-v4.1/** -text !eol
