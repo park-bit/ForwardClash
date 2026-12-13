@@ -114,6 +114,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install Android SDK packages
+        shell: pwsh
+        run: '& "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-35" "build-tools;35.0.0"'
+
       - name: Build APK
         shell: pwsh
         run: .\android\build.ps1

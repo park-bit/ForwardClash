@@ -151,3 +151,7 @@ $env:FORWARDCLASH_PORT = 9000
 - To un-pair all connected devices, delete `%APPDATA%\forwardclash\token` and restart `ForwardClash.exe`.
 - The APK is signed with a self-signed key for sideloading.
 - On vivo/iQOO phones, allow **Auto-start** for ForwardClash in system battery settings; on Xiaomi/OPPO, set battery usage to **Unrestricted**.
+
+### Android build requirements
+
+Use JDK 17, Android SDK Platform 35, and Build Tools 35.0.0 on Windows. Set ANDROID_HOME to the SDK directory and run `android/build.ps1`. The APK supports API 29 and later and targets API 33.

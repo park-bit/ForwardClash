@@ -18,19 +18,15 @@ if (-not $sdk -or -not (Test-Path $sdk)) {
 }
 if (-not $sdk -or -not (Test-Path $sdk)) { throw "Android SDK not found. Set ANDROID_HOME." }
 
-$buildTools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory |
-    Where-Object { $_.Name -match '^\d+(\.\d+)*$' -and (Test-Path (Join-Path $_.FullName 'aapt2.exe')) } |
-    Sort-Object { [version]$_.Name } -Descending |
-    Select-Object -First 1
-if (-not $buildTools) { throw "No build-tools with aapt2 in $sdk" }
+$buildTools = Join-Path $sdk 'build-tools/35.0.0'
+$androidJar = Join-Path $sdk 'platforms/android-35/android.jar'
+foreach ($required in @($androidJar) + @('aapt2.exe', 'd8.bat', 'zipalign.exe', 'apksigner.bat')) {
+    $file = if ([IO.Path]::IsPathRooted($required)) { $required } else { Join-Path $buildTools $required }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        throw "Missing $file. Install platforms;android-35 and build-tools;35.0.0 with sdkmanager."
+    }
+}
 
-$platform = Get-ChildItem (Join-Path $sdk 'platforms') -Directory |
-    Where-Object { $_.Name -match '^android-(\d+)$' -and (Test-Path (Join-Path $_.FullName 'android.jar')) } |
-    Sort-Object { [int]($_.Name -replace '^android-', '') } -Descending |
-    Select-Object -First 1
-if (-not $platform) { throw "No Android platform (android.jar) in $sdk" }
-
-$androidJar = Join-Path $platform.FullName 'android.jar'
 $out = Join-Path $root 'build'
 $gen = Join-Path $out 'gen'
 $classes = Join-Path $out 'classes'
@@ -40,17 +36,17 @@ $aligned = Join-Path $out 'app-aligned.apk'
 $final = Join-Path $out 'ForwardClashSync.apk'
 
 Write-Host "SDK      : $sdk"
-Write-Host "Tools    : $($buildTools.Name)"
-Write-Host "Platform : $($platform.Name)"
+Write-Host "Tools    : 35.0.0"
+Write-Host "Platform : android-35"
 
 Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out, $gen, $classes, $dex | Out-Null
 
 # 1. Compile resources and link them into a base APK.
-& (Join-Path $buildTools.FullName 'aapt2.exe') compile --dir (Join-Path $root 'res') -o (Join-Path $out 'res.zip')
+& (Join-Path $buildTools 'aapt2.exe') compile --dir (Join-Path $root 'res') -o (Join-Path $out 'res.zip')
 if ($LASTEXITCODE) { throw 'aapt2 compile failed' }
 
-& (Join-Path $buildTools.FullName 'aapt2.exe') link `
+& (Join-Path $buildTools 'aapt2.exe') link `
     -o $unsigned `
     -I $androidJar `
     --manifest (Join-Path $root 'AndroidManifest.xml') `
@@ -73,7 +69,7 @@ if ($LASTEXITCODE) { throw 'javac failed' }
 # 3. Turn the classes into dex and add it to the APK.
 $classFiles = Get-ChildItem -Recurse -Filter *.class $classes | ForEach-Object FullName
 $classFiles | Set-Content (Join-Path $out 'classes.txt')
-& (Join-Path $buildTools.FullName 'd8.bat') --lib $androidJar --min-api 29 --output $dex @classFiles
+& (Join-Path $buildTools 'd8.bat') --lib $androidJar --min-api 29 --output $dex @classFiles
 if ($LASTEXITCODE) { throw 'd8 failed' }
 
 Add-Type -AssemblyName System.IO.Compression
@@ -85,7 +81,7 @@ $zip.Dispose()
 
 # 4. Align and sign with the checked-in debug key, so every build (local or
 #    CI) has the same signature and updates install over each other.
-& (Join-Path $buildTools.FullName 'zipalign.exe') -f -p 4 $unsigned $aligned
+& (Join-Path $buildTools 'zipalign.exe') -f -p 4 $unsigned $aligned
 if ($LASTEXITCODE) { throw 'zipalign failed' }
 
 $keystore = Join-Path $root 'debug.keystore'
@@ -96,7 +92,7 @@ if (-not (Test-Path $keystore)) {
     if ($LASTEXITCODE) { throw 'keytool failed' }
 }
 
-& (Join-Path $buildTools.FullName 'apksigner.bat') sign `
+& (Join-Path $buildTools 'apksigner.bat') sign `
     --ks $keystore --ks-pass pass:android --key-pass pass:android `
     --out $final $aligned
 if ($LASTEXITCODE) { throw 'apksigner failed' }
