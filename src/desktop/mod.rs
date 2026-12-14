@@ -1,4 +1,4 @@
-//! Native desktop window.
+﻿//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -29,6 +29,7 @@ pub enum Page {
     Files,
     Messages,
     Alerts,
+    Calls,
     Settings,
 }
 
@@ -40,6 +41,7 @@ impl Page {
             Page::Files => "Files",
             Page::Messages => "Messages",
             Page::Alerts => "Notifications",
+            Page::Calls => "Calls",
             Page::Settings => "Settings",
         }
     }
@@ -51,6 +53,7 @@ impl Page {
             Page::Files => "Drop a file to send it to the phone",
             Page::Messages => "Threads relayed from the phone",
             Page::Alerts => "Alerts relayed from the phone",
+            Page::Calls => "Dial, answer and review call history",
             Page::Settings => "Paths, permissions and diagnostics",
         }
     }
@@ -88,6 +91,7 @@ struct Desktop {
     clip_input: String,
     message_input: String,
     file_input: String,
+    dial_input: String,
     active_device: String,
     thread_id: String,
     thread_device: String,
@@ -108,6 +112,7 @@ impl Desktop {
             clip_input: String::new(),
             message_input: String::new(),
             file_input: String::new(),
+            dial_input: String::new(),
             active_device: String::new(),
             thread_id: String::new(),
             thread_device: String::new(),
@@ -181,6 +186,7 @@ impl Desktop {
             (Page::Files, Icon::Files, "Files"),
             (Page::Messages, Icon::Message, "Messages"),
             (Page::Alerts, Icon::Bell, "Notifications"),
+            (Page::Calls, Icon::Phone, "Calls"),
             (Page::Settings, Icon::Settings, "Settings"),
         ] {
             if icon_button(ui, icon_kind, label, self.page == page).clicked() {
@@ -268,6 +274,7 @@ impl Desktop {
             Page::Files => panels::files(self, ui),
             Page::Messages => panels::messages(self, ui),
             Page::Alerts => panels::alerts(self, ui),
+            Page::Calls => panels::calls(self, ui),
             Page::Settings => panels::settings(self, ui),
         }
     }

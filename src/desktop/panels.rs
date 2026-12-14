@@ -568,6 +568,165 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
     });
 }
 
+pub fn calls(app: &mut Desktop, ui: &mut egui::Ui) {
+    let snapshot = app.api.data.overview["calls"].clone();
+    let active = as_array(&snapshot, "active").to_vec();
+    let logs = as_array(&snapshot, "logs").to_vec();
+    let contacts = as_array(&snapshot, "contacts").to_vec();
+    let mut action: Option<(String, String)> = None;
+    let mut dial: Option<String> = None;
+
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            section(ui, "Call");
+            if active.is_empty() {
+                empty_state(
+                    ui,
+                    "No call in progress",
+                    "Calls arrive here while the phone relays them.",
+                );
+            }
+            for call in &active {
+                let device = as_str(call, "deviceId").to_string();
+                let name = as_str(call, "name");
+                let number = as_str(call, "number");
+                let state = as_str(call, "state");
+                egui::Frame::new()
+                    .fill(SURFACE_SOFT)
+                    .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                    .inner_margin(egui::Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            text(ui, if name.is_empty() { number } else { name }, 14.0, TEXT);
+                            chip(ui, state, ACCENT, true);
+                        });
+                        if !number.is_empty() && !name.is_empty() {
+                            text(ui, number, 11.5, TEXT_MUTED);
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if state == "ringing" {
+                                if pill_button(ui, "Answer", PillKind::Primary).clicked() {
+                                    action = Some((device.clone(), "answer".into()));
+                                }
+                                if pill_button(ui, "Decline", PillKind::Ghost).clicked() {
+                                    action = Some((device.clone(), "decline".into()));
+                                }
+                            } else {
+                                if pill_button(ui, "Hang up", PillKind::Primary).clicked() {
+                                    action = Some((device.clone(), "hangup".into()));
+                                }
+                                if pill_button(ui, "Speaker", PillKind::Ghost).clicked() {
+                                    action = Some((device.clone(), "speaker".into()));
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+            ui.add_space(8.0);
+            section(ui, "Dial");
+            ui.horizontal(|ui| {
+                let field = ui.add(
+                    TextEdit::singleline(&mut app.dial_input)
+                        .hint_text("Number")
+                        .desired_width(ui.available_width() - 76.0),
+                );
+                let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let clicked = pill_button(ui, "Call", PillKind::Primary).clicked();
+                if (clicked || entered) && !app.dial_input.trim().is_empty() {
+                    dial = Some(app.dial_input.trim().to_string());
+                }
+            });
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            section(ui, "Recent");
+            if logs.is_empty() {
+                empty_state(
+                    ui,
+                    "No call history",
+                    "Recent calls mirror the phone log once calls are allowed.",
+                );
+            }
+            ScrollArea::vertical()
+                .id_salt("calls-log")
+                .max_height(340.0)
+                .show(ui, |ui| {
+                    for entry in logs.iter().take(40) {
+                        let name = as_str(entry, "name");
+                        let number = as_str(entry, "number");
+                        let kind = as_str(entry, "type");
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                let label = if name.is_empty() { number } else { name };
+                                text(ui, label, 12.5, TEXT);
+                                let sub = if name.is_empty() {
+                                    kind.to_string()
+                                } else {
+                                    format!("{number}  {kind}")
+                                };
+                                text(ui, &sub, 11.0, TEXT_MUTED);
+                            });
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if pill_button(ui, "Call", PillKind::Ghost).clicked() {
+                                    dial = Some(number.to_string());
+                                }
+                            });
+                        });
+                        ui.add_space(4.0);
+                    }
+                });
+            if !contacts.is_empty() {
+                ui.add_space(8.0);
+                separator(ui);
+                ui.add_space(8.0);
+                section(ui, "Contacts");
+                ScrollArea::vertical()
+                    .id_salt("calls-contacts")
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        for entry in contacts.iter().take(40) {
+                            let name = as_str(entry, "name");
+                            let number = as_str(entry, "number");
+                            ui.horizontal(|ui| {
+                                text(ui, name, 12.0, TEXT_DIM);
+                                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if pill_button(ui, "Call", PillKind::Ghost).clicked() {
+                                        dial = Some(number.to_string());
+                                    }
+                                });
+                            });
+                        }
+                    });
+            }
+        });
+    });
+
+    if let Some((device, op)) = action {
+        app.api.post(
+            Slot::Overview,
+            "/api/phone/calls/action",
+            serde_json::json!({ "deviceId": device, "op": op }),
+        );
+        app.api.notify("Call action sent");
+    }
+    if let Some(number) = dial {
+        let device = if app.active_device.is_empty() {
+            "*".to_string()
+        } else {
+            app.active_device.clone()
+        };
+        app.api.post(
+            Slot::Overview,
+            "/api/phone/calls/action",
+            serde_json::json!({ "deviceId": device, "op": "dial", "number": number }),
+        );
+        app.dial_input.clear();
+        app.api.notify("Dialing on the phone");
+    }
+}
+
 pub fn alerts(app: &mut Desktop, ui: &mut egui::Ui) {
     let snapshot = app.api.data.overview["notifications"].clone();
     let active = as_array(&snapshot, "active").to_vec();
