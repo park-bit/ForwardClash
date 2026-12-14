@@ -13,4 +13,8 @@ Each item below is not verified on the native implementation.
 - Repeat tray, backdrop, text scaling, screen reader, high contrast and reduced motion checks on each supported desktop.
 - Native window, not verified. Open it on Windows 11, move it over a bright wallpaper and confirm panels stay readable, the ambient gradient moves slowly and text keeps contrast. Close the window and reopen it from the tray. Check that the native window replaces the browser and that FORWARDCLASH_WEB still opens the browser. Drag a file from Explorer onto the window and confirm it lands in the send folder. Use only the keyboard to reach every panel and action.
 
+Desktop outage recovery, 2026-12-14. Artemis showed the I2011 reporting the PC unreachable while SyncService was running. Starting Windows build 137b6cd in the tray produced a new heartbeat from that phone after 9.91 seconds. Artemis then showed Connected. The phone remained on Wi-Fi throughout. No phone interaction or pairing step was required. This is one sample.
+
+Phone-scoped reads on the same build returned 41 conversations with owner IDs. The selected conversation returned eight messages and matched both requested IDs. The thumbnail endpoint returned a 7379 byte JPEG from the selected phone. Sending a reply and selecting between two physical phones remain unverified.
+
 Mirror latency: not measured. Reconnection duration measures a different event.

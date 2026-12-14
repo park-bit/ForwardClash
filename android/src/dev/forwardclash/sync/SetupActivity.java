@@ -97,7 +97,6 @@ public class SetupActivity extends Activity {
         setContentView(buildUi());
         fillFromConfig();
         applyIntent(getIntent());
-        requestNeededPermissions();
         if (!cfg.configured()) {
             startAutoDiscovery();
         } else {
@@ -234,6 +233,11 @@ public class SetupActivity extends Activity {
         clipToggle = check(connCard, "Clipboard both ways");
         fileToggle = check(connCard, "Save new PC files to Download/ForwardClash");
         mediaToggle = check(connCard, "Upload new camera photos/videos to the PC");
+        mediaToggle.setOnClickListener(v -> {
+            if (mediaToggle.isChecked()) {
+                requestMediaPermissions();
+            }
+        });
         notifToggle = check(connCard, "Sync notifications & OTPs to PC");
         smsToggle = check(connCard, "Sync SMS & chat threads (opt-in)");
         callsToggle = check(connCard, "Sync calls & PC dialer (opt-in)");
@@ -284,6 +288,9 @@ public class SetupActivity extends Activity {
 
         Button notifListener = button(statusCard, "Allow Notification Mirror & Media Controls", false, dp(8));
         notifListener.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+
+        Button mediaPerms = button(statusCard, "Allow photo and video access", false, dp(8));
+        mediaPerms.setOnClickListener(v -> requestMediaPermissions());
 
         Button commPerms = button(statusCard, "Allow SMS, Call Log & Contacts permissions", false, dp(8));
         commPerms.setOnClickListener(v -> requestPermissions(new String[]{
@@ -753,15 +760,17 @@ public class SetupActivity extends Activity {
         }
     }
 
-    private void requestNeededPermissions() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            requestPermissions(new String[]{
-                    "android.permission.READ_MEDIA_IMAGES",
-                    "android.permission.READ_MEDIA_VIDEO"}, 1);
-        } else if (Build.VERSION.SDK_INT >= 29) {
-            requestPermissions(new String[]{
-                    android.Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
+    private void requestMediaPermissions() {
+        String[] permissions = Build.VERSION.SDK_INT >= 33
+                ? new String[]{android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO}
+                : new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE};
+        for (String permission : permissions) {
+            if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(permissions, 1);
+                return;
+            }
         }
+        Toast.makeText(this, "Photo and video access is on", Toast.LENGTH_SHORT).show();
     }
 
     @Override

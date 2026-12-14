@@ -12,11 +12,11 @@ First comparison on Windows build 26300, Intel UHD display at 144 Hz, with an RT
 
 | Candidate | First visible window, one launch | Present interval median / p95 | Display interval median / p95 | Visible idle CPU |
 |---|---|---|---|---|
-| Slint 1.12.1 | Exited before sampling when native window access returned empty | Pending | Pending | Pending |
+| Slint 1.12.1 (retry from run 49225683757) | 415 ms | 16.52 / 18.23 ms | 20.79 / 34.83 ms | 0.9% |
 | iced 0.13.1 | 808 ms | 15.62 / 19.31 ms | 13.94 / 34.74 ms | 0.3% |
 | egui (eframe 0.31.1) | 397 ms | 6.94 / 7.87 ms | 6.96 / 34.74 ms | 4.2% |
 
-The startup samples end at the first visible window handle. Cold process start to first displayed content still needs a separate trace. Both animated windows showed a p95 display interval above the 16.67 ms budget for 60 fps.
+The startup samples end at the first visible window handle. The first Slint executable exited while acquiring the window handle. The retry deferred backdrop setup to the event loop and ran for the full sample. All three animated windows showed a p95 display interval above the 16.67 ms budget for 60 fps.
 
 Second comparison repeated start to first visible window on the same machine, twelve cold launches per candidate, using the process main window handle. The Slint probe previously quit the event loop when the acrylic call returned no window, so the probe now retries for one second and keeps running without a backdrop. Its executable still needs a rebuild before it can be timed.
 

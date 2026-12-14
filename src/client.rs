@@ -62,40 +62,60 @@ pub fn send(
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| "malformed status line".to_string())?;
-    let chunked = lines.any(|l| {
-        l.split_once(':').is_some_and(|(k, v)| {
-            k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked")
-        })
-    });
-    let payload = raw[split + 4..].to_vec();
+    let mut chunked = false;
+    let mut length = None;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = Some(
+                    value
+                        .trim()
+                        .parse::<usize>()
+                        .map_err(|_| "invalid response length")?,
+                );
+            } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                chunked = value
+                    .split(',')
+                    .any(|s| s.trim().eq_ignore_ascii_case("chunked"));
+            }
+        }
+    }
+    let payload = &raw[split + 4..];
     Ok(Response {
         status,
         body: if chunked {
-            decode_chunked(&payload)
+            decode_chunked(payload)?
+        } else if length.is_some_and(|expected| expected != payload.len()) {
+            return Err("incomplete response body".into());
         } else {
-            payload
+            payload.to_vec()
         },
     })
 }
 
-fn decode_chunked(body: &[u8]) -> Vec<u8> {
+fn decode_chunked(body: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut rest = body;
     while let Some(end) = rest.windows(2).position(|w| w == b"\r\n") {
         let size_text = String::from_utf8_lossy(&rest[..end]);
         let size_text = size_text.split(';').next().unwrap_or("").trim();
         let Ok(size) = usize::from_str_radix(size_text, 16) else {
-            break;
+            return Err("invalid chunk length".into());
         };
+        rest = &rest[end + 2..];
         if size == 0 {
-            break;
+            if rest == b"\r\n" || rest.ends_with(b"\r\n\r\n") {
+                return Ok(out);
+            }
+            return Err("incomplete response trailer".into());
         }
-        let start = end + 2;
-        let stop = (start + size).min(rest.len());
-        out.extend_from_slice(&rest[start..stop]);
-        rest = rest.get(stop + 2..).unwrap_or(&[]);
+        let chunk = rest.get(..size).ok_or("incomplete chunk")?;
+        rest = rest[size..]
+            .strip_prefix(b"\r\n")
+            .ok_or("missing chunk terminator")?;
+        out.extend_from_slice(chunk);
     }
-    out
+    Err("missing final chunk".into())
 }
 
 pub fn call(
@@ -140,4 +160,20 @@ fn json_of(res: Response) -> Result<Value, String> {
         return Err(msg);
     }
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_chunked;
+
+    #[test]
+    fn reads_complete_chunks_and_rejects_interrupted_transfers() {
+        assert_eq!(
+            decode_chunked(b"2;ext=x\r\nab\r\n1\r\nc\r\n0\r\n\r\n").unwrap(),
+            b"abc"
+        );
+        for incomplete in [b"2\r\na".as_slice(), b"2\r\nab\r\n", b"0\r\n"] {
+            assert!(decode_chunked(incomplete).is_err());
+        }
+    }
 }
