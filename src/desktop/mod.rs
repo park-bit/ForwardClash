@@ -200,7 +200,9 @@ impl Desktop {
         }
         // Animate only while the window has focus. Background windows and the
         // tray cost nothing.
-        let frame = if ctx.input(|i| i.focused) {
+        let frame = if self.hidden {
+            Duration::from_secs(2)
+        } else if ctx.input(|i| i.focused) {
             Duration::from_millis(16)
         } else {
             Duration::from_millis(800)
@@ -213,11 +215,13 @@ impl Desktop {
             self.pending_hide = false;
             crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), false);
             self.hidden = true;
+            self.log("hide at start");
         }
         if SHOW_REQUEST.swap(false, Ordering::Relaxed) {
             crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), true);
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.hidden = false;
+            self.log("show");
             self.poll(ctx, true);
         }
         if !self.hidden && ctx.input(|i| i.viewport().close_requested()) {
@@ -227,6 +231,19 @@ impl Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), false);
             self.hidden = true;
+            self.log("hide on close");
+        }
+    }
+
+    fn log(&self, line: &str) {
+        use std::io::Write as _;
+        let path = std::path::Path::new(&self.meta.data_dir).join("desktop.log");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "{line}");
         }
     }
 
@@ -355,12 +372,6 @@ impl eframe::App for Desktop {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_window(ctx);
-        if self.hidden {
-            // Arm one slow wake-up. Without a repaint request the Windows event
-            // loop can spin at full speed while the window is hidden.
-            ctx.request_repaint_after(Duration::from_secs(2));
-            return;
-        }
         self.seconds += ctx.input(|i| i.stable_dt);
         if self.api.pump() {
             ctx.request_repaint();
