@@ -119,6 +119,15 @@ pub fn post(port: u16, token: &str, path: &str, body: &Value) -> Result<Value, S
     call(port, token, "POST", path, Some(body))
 }
 
+/// Raw bytes for binary endpoints such as photo thumbnails.
+pub fn get_bytes(port: u16, token: &str, path: &str) -> Result<Vec<u8>, String> {
+    let res = send(port, token, "GET", path, None, &[])?;
+    if res.status >= 400 {
+        return Err(format!("HTTP {}", res.status));
+    }
+    Ok(res.body)
+}
+
 fn json_of(res: Response) -> Result<Value, String> {
     let text = String::from_utf8_lossy(&res.body);
     let parsed: Value =

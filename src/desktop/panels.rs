@@ -1,7 +1,7 @@
 //! Pages of the native window.
 
 use eframe::egui::{
-    self, Color32, CornerRadius, Layout, RichText, ScrollArea, Sense, TextEdit, Vec2,
+    self, Align2, Color32, CornerRadius, Layout, RichText, ScrollArea, Sense, TextEdit, Vec2,
 };
 use serde_json::Value;
 
@@ -435,6 +435,77 @@ pub fn files(app: &mut Desktop, ui: &mut egui::Ui) {
             });
         });
     });
+}
+
+pub fn photos(app: &mut Desktop, ui: &mut egui::Ui) {
+    let items = as_array(&app.api.data.photos, "items").to_vec();
+    let mut reload = false;
+    ui.horizontal(|ui| {
+        section(ui, "Camera roll");
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if pill_button(ui, "Reload", PillKind::Primary).clicked() {
+                reload = true;
+            }
+            text(ui, &format!("{} items", items.len()), 11.5, TEXT_MUTED);
+        });
+    });
+    ui.add_space(8.0);
+    if items.is_empty() {
+        empty_state(
+            ui,
+            "No photos yet",
+            "Allow photos on the phone, then reload. Only the thumbnails you see leave the phone.",
+        );
+    }
+    let ctx = ui.ctx().clone();
+    let mut need: Vec<String> = Vec::new();
+    ScrollArea::vertical().id_salt("photos").show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for item in items.iter().take(48) {
+                let id = as_str(item, "id").to_string();
+                if id.is_empty() {
+                    continue;
+                }
+                let name = as_str(item, "name");
+                let texture = app.photo_tex.get(&id).cloned();
+                ui.vertical(|ui| {
+                    match texture {
+                        Some(texture) => {
+                            ui.add(
+                                egui::Image::new(&texture).fit_to_exact_size(Vec2::splat(112.0)),
+                            );
+                        }
+                        None => {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
+                            ui.painter().rect_filled(
+                                rect,
+                                CornerRadius::same(RADIUS_SMALL),
+                                SURFACE_SOFT,
+                            );
+                            ui.painter().text(
+                                rect.center(),
+                                Align2::CENTER_CENTER,
+                                "loading",
+                                body(10.5),
+                                TEXT_MUTED,
+                            );
+                            need.push(id.clone());
+                        }
+                    }
+                    let short: String = name.chars().take(14).collect();
+                    text(ui, &short, 10.5, TEXT_MUTED);
+                });
+                ui.add_space(6.0);
+            }
+        });
+    });
+    for id in need {
+        app.ensure_photo(&ctx, &id);
+    }
+    if reload {
+        app.refresh_photos();
+    }
 }
 
 pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
@@ -1004,10 +1075,23 @@ fn host_of(url: &str) -> String {
     rest.split(['/', '#']).next().unwrap_or(rest).to_string()
 }
 
+pub fn photos_path(device: &str, limit: u32) -> String {
+    let device = if device.is_empty() { "*" } else { device };
+    format!(
+        "/api/phone/photos?deviceId={}&limit={limit}",
+        encode(device)
+    )
+}
+
+pub fn thumb_path(id: &str) -> String {
+    format!("/api/phone/photo/thumb?id={}", encode(id))
+}
+
+fn encode(value: &str) -> String {
+    percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
 pub fn thread_path(id: &str, device: &str) -> String {
-    let encode = |value: &str| -> String {
-        percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC).to_string()
-    };
     format!(
         "/api/phone/messages/thread?id={}&deviceId={}",
         encode(id),

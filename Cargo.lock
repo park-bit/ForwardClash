@@ -1157,6 +1157,7 @@ dependencies = [
  "dirs",
  "eframe",
  "getrandom 0.2.17",
+ "image",
  "percent-encoding",
  "png 0.17.16",
  "qrcode",
@@ -1574,6 +1575,8 @@ dependencies = [
  "num-traits",
  "png 0.18.1",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ mod api;
 mod panels;
 mod theme;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -27,6 +28,7 @@ pub enum Page {
     Home,
     Clipboard,
     Files,
+    Photos,
     Messages,
     Alerts,
     Calls,
@@ -39,6 +41,7 @@ impl Page {
             Page::Home => "Home",
             Page::Clipboard => "Clipboard",
             Page::Files => "Files",
+            Page::Photos => "Photos",
             Page::Messages => "Messages",
             Page::Alerts => "Notifications",
             Page::Calls => "Calls",
@@ -51,6 +54,7 @@ impl Page {
             Page::Home => "Pair, connect and reach your phone",
             Page::Clipboard => "Text on both clipboards",
             Page::Files => "Drop a file to send it to the phone",
+            Page::Photos => "Camera roll relayed from the phone",
             Page::Messages => "Threads relayed from the phone",
             Page::Alerts => "Alerts relayed from the phone",
             Page::Calls => "Dial, answer and review call history",
@@ -93,6 +97,9 @@ struct Desktop {
     file_input: String,
     dial_input: String,
     active_device: String,
+    photo_tex: HashMap<String, egui::TextureHandle>,
+    photo_req: HashSet<String>,
+    photos_loaded: bool,
     thread_id: String,
     thread_device: String,
     hidden: bool,
@@ -114,10 +121,52 @@ impl Desktop {
             file_input: String::new(),
             dial_input: String::new(),
             active_device: String::new(),
+            photo_tex: HashMap::new(),
+            photo_req: HashSet::new(),
+            photos_loaded: false,
             thread_id: String::new(),
             thread_device: String::new(),
             hidden: minimized,
             drag_depth: 0,
+        }
+    }
+
+    fn refresh_photos(&mut self) {
+        self.photos_loaded = true;
+        self.photo_req.clear();
+        let device = self.active_device.clone();
+        self.api
+            .get(Slot::Photos, &panels::photos_path(&device, 24));
+    }
+
+    fn ensure_photo(&mut self, ctx: &egui::Context, id: &str) {
+        if self.photo_tex.contains_key(id) || self.photo_req.contains(id) {
+            return;
+        }
+        let Some(bytes) = self.api.data.thumbs.get(id) else {
+            self.photo_req.insert(id.to_string());
+            self.api.get_bytes(id, &panels::thumb_path(id));
+            return;
+        };
+        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+            .ok()
+            .map(|img| {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                (size, rgba.into_raw())
+            });
+        match decoded {
+            Some((size, pixels)) => {
+                let color = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+                let texture =
+                    ctx.load_texture(format!("photo-{id}"), color, egui::TextureOptions::LINEAR);
+                self.photo_tex.insert(id.to_string(), texture);
+            }
+            None => {
+                // Keep it out of the retry loop; one bad thumbnail should not
+                // stall the grid.
+                self.photo_req.insert(id.to_string());
+            }
         }
     }
 
@@ -184,6 +233,7 @@ impl Desktop {
             (Page::Home, Icon::Home, "Home"),
             (Page::Clipboard, Icon::Clipboard, "Clipboard"),
             (Page::Files, Icon::Files, "Files"),
+            (Page::Photos, Icon::Image, "Photos"),
             (Page::Messages, Icon::Message, "Messages"),
             (Page::Alerts, Icon::Bell, "Notifications"),
             (Page::Calls, Icon::Phone, "Calls"),
@@ -289,6 +339,7 @@ impl Desktop {
             Page::Home => panels::home(self, ui),
             Page::Clipboard => panels::clipboard(self, ui),
             Page::Files => panels::files(self, ui),
+            Page::Photos => panels::photos(self, ui),
             Page::Messages => panels::messages(self, ui),
             Page::Alerts => panels::alerts(self, ui),
             Page::Calls => panels::calls(self, ui),
@@ -312,6 +363,11 @@ impl eframe::App for Desktop {
             ctx.request_repaint();
         }
         self.poll(ctx, false);
+        if self.page == Page::Photos && !self.photos_loaded {
+            self.refresh_photos();
+        } else if self.page != Page::Photos && self.photos_loaded {
+            self.photos_loaded = false;
+        }
 
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw

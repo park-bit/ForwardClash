@@ -210,6 +210,19 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(p(-7.0, 5.0), p(7.0, 5.0));
             line(p(-2.0, 7.5), p(2.0, 7.5));
         }
+        Icon::Image => {
+            painter.rect_stroke(
+                Rect::from_center_size(c, Vec2::new(18.0 * s, 15.0 * s)),
+                CornerRadius::same((2.0 * s) as u8),
+                stroke,
+                StrokeKind::Middle,
+            );
+            painter.circle_stroke(c + Vec2::new(-4.0 * s, -3.0 * s), 1.8 * s, stroke);
+            line(p(-8.0, 6.0), p(-2.0, 0.0));
+            line(p(-2.0, 0.0), p(3.0, 5.0));
+            line(p(3.0, 5.0), p(6.0, 2.0));
+            line(p(6.0, 2.0), p(8.0, 4.0));
+        }
         Icon::Settings => {
             painter.circle_stroke(c, 4.0 * s, stroke);
             painter.circle_stroke(c, 8.0 * s, stroke);

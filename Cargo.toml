@@ -26,6 +26,7 @@ eframe = { version = "=0.31.1", default-features = false, features = [
     "x11",
 ] }
 window-vibrancy = "0.6"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [profile.release]
 opt-level = "z"
