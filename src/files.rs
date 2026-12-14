@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::json;
@@ -183,6 +185,48 @@ fn stream_file_download(path: &Path, display_name: &str) -> Reply {
     )
 }
 
+static ACTIVE_PARTS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+struct ActivePart(PathBuf);
+
+impl ActivePart {
+    fn claim(path: &Path) -> Option<Self> {
+        let mut active = ACTIVE_PARTS.lock().unwrap_or_else(|e| e.into_inner());
+        active
+            .insert(path.to_owned())
+            .then(|| Self(path.to_owned()))
+    }
+}
+
+impl Drop for ActivePart {
+    fn drop(&mut self) {
+        ACTIVE_PARTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
+fn append_chunk(
+    file: &mut File,
+    offset: u64,
+    expected: u64,
+    body: &mut impl Read,
+) -> Result<(), (u16, &'static str)> {
+    let end = file
+        .seek(SeekFrom::End(0))
+        .map_err(|_| (500, "cannot read transfer position"))?;
+    if end != offset {
+        return Err((409, "offset differs from saved length"));
+    }
+    if !matches!(std::io::copy(body, file), Ok(n) if n == expected) {
+        file.set_len(offset)
+            .map_err(|_| (500, "cannot restore transfer position"))?;
+        return Err((400, "transfer interrupted"));
+    }
+    Ok(())
+}
+
 /// Streams the request body straight to disk, supporting optional resume offset and subfolders.
 pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
     let Some(expected) = req.body_length() else {
@@ -191,13 +235,18 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
     let source = header_val(req, "X-Device-Name").unwrap_or_else(|| "Phone".into());
     let raw_name = query(url, "name").unwrap_or_default();
     let rel_dir = query(url, "dir").unwrap_or_default();
-    let offset = query(url, "offset")
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(0);
+    let offset = match query(url, "offset").map(|s| s.parse::<u64>()).transpose() {
+        Ok(value) => value.unwrap_or(0),
+        Err(_) => return fail(400, "invalid resume offset"),
+    };
     let upload_id = query(url, "id").unwrap_or_default();
-    let is_final = query(url, "final")
-        .and_then(|s| s.parse::<bool>().ok())
-        .unwrap_or(true);
+    let is_final = match query(url, "final").map(|s| s.parse::<bool>()).transpose() {
+        Ok(value) => value.unwrap_or(true),
+        Err(_) => return fail(400, "invalid final flag"),
+    };
+    if upload_id.is_empty() && (offset > 0 || !is_final) {
+        return fail(400, "missing resume session id");
+    }
 
     let name = safe_name(&raw_name);
     let root_dir = if query(url, "box").as_deref() == Some("outbox") {
@@ -212,32 +261,29 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
     };
     let _ = fs::create_dir_all(&target_dir);
 
-    let (part, mut file) = if !upload_id.is_empty() && offset > 0 {
+    let _session;
+    let (part, mut file) = if !upload_id.is_empty() {
         let part = target_dir.join(format!(".upload-{}.part", safe_name(&upload_id)));
-        match OpenOptions::new().write(true).open(&part) {
-            Ok(mut f) => {
-                if f.seek(SeekFrom::Start(offset)).is_err() {
-                    return fail(400, "invalid resume offset");
-                }
-                (part, f)
-            }
-            Err(_) => return fail(404, "resume session not found"),
-        }
-    } else if !upload_id.is_empty() {
-        let part = target_dir.join(format!(".upload-{}.part", safe_name(&upload_id)));
+        _session = match ActivePart::claim(&part) {
+            Some(claim) => claim,
+            None => return fail(409, "upload in progress"),
+        };
         match OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create(offset == 0)
+            .truncate(offset == 0)
             .open(&part)
         {
             Ok(f) => (part, f),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return fail(404, "resume session not found")
+            }
             Err(_) => return fail(500, "cannot write to received folder"),
         }
     } else {
         let mut n = 0;
         loop {
-            let part = target_dir.join(format!(".upload-{}-{n}.part", std::process::id()));
+            let part = target_dir.join(format!(".incoming-{}-{n}.part", std::process::id()));
             match OpenOptions::new().write(true).create_new(true).open(&part) {
                 Ok(f) => break (part, f),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
@@ -246,13 +292,13 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
         }
     };
 
-    let copied = std::io::copy(req.as_reader(), &mut file);
+    let copied = append_chunk(&mut file, offset, expected as u64, &mut req.as_reader());
     drop(file);
-    if !matches!(copied, Ok(c) if c == expected as u64) {
+    if let Err((code, message)) = copied {
         if upload_id.is_empty() {
             let _ = fs::remove_file(&part);
         }
-        return fail(400, "transfer interrupted");
+        return fail(code, message);
     }
 
     if !is_final {
@@ -576,9 +622,32 @@ fn month_bucket(unix_secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{free_path, month_bucket, safe_name, safe_rel_path};
+    use super::{append_chunk, free_path, month_bucket, safe_name, safe_rel_path};
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn interrupted_chunk_can_resume_from_last_acknowledged_byte() {
+        let path = std::env::temp_dir().join(format!("fc-resume-{}.part", std::process::id()));
+        let mut file = fs::File::create(&path).unwrap();
+        append_chunk(&mut file, 0, 3, &mut &b"abc"[..]).unwrap();
+        for offset in [2, 4] {
+            assert_eq!(
+                append_chunk(&mut file, offset, 1, &mut &b"x"[..])
+                    .unwrap_err()
+                    .0,
+                409
+            );
+        }
+        assert_eq!(
+            append_chunk(&mut file, 3, 3, &mut &b"d"[..]).unwrap_err().0,
+            400
+        );
+        append_chunk(&mut file, 3, 3, &mut &b"def"[..]).unwrap();
+        drop(file);
+        assert_eq!(fs::read(&path).unwrap(), b"abcdef");
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn names_cannot_escape_the_folder() {
