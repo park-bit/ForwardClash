@@ -28,6 +28,7 @@ pub enum Page {
     Clipboard,
     Files,
     Messages,
+    Alerts,
     Settings,
 }
 
@@ -38,6 +39,7 @@ impl Page {
             Page::Clipboard => "Clipboard",
             Page::Files => "Files",
             Page::Messages => "Messages",
+            Page::Alerts => "Notifications",
             Page::Settings => "Settings",
         }
     }
@@ -48,6 +50,7 @@ impl Page {
             Page::Clipboard => "Text on both clipboards",
             Page::Files => "Drop a file to send it to the phone",
             Page::Messages => "Threads relayed from the phone",
+            Page::Alerts => "Alerts relayed from the phone",
             Page::Settings => "Paths, permissions and diagnostics",
         }
     }
@@ -144,6 +147,7 @@ impl Desktop {
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) {
             // Closing hides to the tray. The tray menu quit item ends the app.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
         }
@@ -176,6 +180,7 @@ impl Desktop {
             (Page::Clipboard, Icon::Clipboard, "Clipboard"),
             (Page::Files, Icon::Files, "Files"),
             (Page::Messages, Icon::Message, "Messages"),
+            (Page::Alerts, Icon::Bell, "Notifications"),
             (Page::Settings, Icon::Settings, "Settings"),
         ] {
             if icon_button(ui, icon_kind, label, self.page == page).clicked() {
@@ -262,6 +267,7 @@ impl Desktop {
             Page::Clipboard => panels::clipboard(self, ui),
             Page::Files => panels::files(self, ui),
             Page::Messages => panels::messages(self, ui),
+            Page::Alerts => panels::alerts(self, ui),
             Page::Settings => panels::settings(self, ui),
         }
     }

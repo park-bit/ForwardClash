@@ -4,7 +4,7 @@ Baseline: main at 1b99e87. Yes means an implementation exists. It does not certi
 
 | Feature | Phone Link | NectarLink | ForwardClash status and evidence | Action |
 |---|---|---|---|---|
-| Native desktop and tray | Yes | Yes | Partial. src/desktop/ is a native egui window with pairing, clipboard, files, messages and diagnostics. src/tray.rs owns the Windows tray and reopens the window. The browser companion stays for phones and for FORWARDCLASH_WEB. | Port the remaining panels (photos, deck, timeline, settings writes) and finish the accessibility pass. |
+| Native desktop and tray | Yes | Yes | Partial. src/desktop/ is a native egui window with pairing, clipboard, files, messages, notifications and diagnostics, plus preference toggles. src/tray.rs owns the Windows tray and reopens the window. The browser companion stays for phones and for FORWARDCLASH_WEB. | Port the photo, call and deck panels and finish the accessibility pass. |
 | QR pairing and discovery | Yes | Yes | Yes. src/main.rs generates QR codes. src/devices.rs handles approval, discovery and token retrieval. | Preserve approval UX. Replace reusable bearer credentials. |
 | Mutually authenticated encryption | Unknown | Yes | No. Api.java constructs HTTP requests. src/main.rs accepts tiny_http traffic. | Establish peer identity at pairing and require authenticated encryption for device data. |
 | Per-device feature switches | Yes | Yes | Partial. DevicePermissions in src/state.rs and handlers in src/hub.rs cover selected operations. Android also has local switches in Config.java. | Test enforcement per operation and device. |

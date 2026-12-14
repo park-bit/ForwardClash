@@ -45,7 +45,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 
 ## Features
 
-- **Native desktop window:** egui window with a translucent Acrylic backdrop, ambient gradient, one accent colour, hand-drawn icons and no webview. Home, Clipboard, Files, Messages and Settings panels talk to the local server. Closing hides to the tray; `FORWARDCLASH_WEB` opens the browser companion instead.
+- **Native desktop window:** egui window with a translucent Acrylic backdrop, ambient gradient, one accent colour, hand-drawn icons and no webview. Home, Clipboard, Files, Messages, Notifications and Settings panels talk to the local server. Closing hides to the tray; `FORWARDCLASH_WEB` opens the browser companion instead.
 - **Connectivity & pairing:** One-click connect by phone name across router Wi-Fi, mobile hotspot, or USB ADB (`adb reverse`), with Connection Doctor diagnostics and ADB permission helper for Android 15+ OTPs.
 - **Notifications & OTPs:** Live phone notification mirror with app grouping, inline replies, action buttons, 2-way dismiss sync, notification history, and automatic OTP code detection.
 - **Messages, calls & contacts:** Read and send SMS threads, reply to chat notifications, browse phone contacts, see incoming call banners with Answer/Decline/Hang Up/Mute/Speaker controls, place calls from the PC dialer, and auto-pause PC media during ringing.

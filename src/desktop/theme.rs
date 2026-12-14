@@ -140,6 +140,7 @@ pub enum Icon {
     Clipboard,
     Files,
     Phone,
+    Bell,
     Settings,
 }
 
@@ -195,6 +196,18 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 StrokeKind::Middle,
             );
             line(p(-2.0, 6.0), p(2.0, 6.0));
+        }
+        Icon::Bell => {
+            line(p(-7.0, 5.0), p(-5.0, 2.0));
+            line(p(-5.0, 2.0), p(-5.0, -3.0));
+            line(p(-5.0, -3.0), p(-3.0, -6.0));
+            line(p(-3.0, -6.0), p(0.0, -7.0));
+            line(p(0.0, -7.0), p(3.0, -6.0));
+            line(p(3.0, -6.0), p(5.0, -3.0));
+            line(p(5.0, -3.0), p(5.0, 2.0));
+            line(p(5.0, 2.0), p(7.0, 5.0));
+            line(p(-7.0, 5.0), p(7.0, 5.0));
+            line(p(-2.0, 7.5), p(2.0, 7.5));
         }
         Icon::Settings => {
             painter.circle_stroke(c, 4.0 * s, stroke);

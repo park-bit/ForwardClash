@@ -568,6 +568,157 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
     });
 }
 
+pub fn alerts(app: &mut Desktop, ui: &mut egui::Ui) {
+    let snapshot = app.api.data.overview["notifications"].clone();
+    let active = as_array(&snapshot, "active").to_vec();
+    let history = as_array(&snapshot, "history").to_vec();
+    let otp = as_str(&snapshot["latestOtp"], "code").to_string();
+    let mut dismiss: Option<(String, String)> = None;
+    let mut act: Option<(String, String, i64)> = None;
+    let mut clear_all = false;
+
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            ui.horizontal(|ui| {
+                section(ui, "On the phone now");
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pill_button(ui, "Clear all", PillKind::Ghost).clicked() {
+                        clear_all = true;
+                    }
+                });
+            });
+            if active.is_empty() {
+                empty_state(
+                    ui,
+                    "No active notifications",
+                    "Allow notification access on the phone to relay alerts here.",
+                );
+            }
+            ScrollArea::vertical()
+                .id_salt("alerts-active")
+                .max_height(520.0)
+                .show(ui, |ui| {
+                    for item in &active {
+                        let device = as_str(item, "deviceId").to_string();
+                        let key = as_str(item, "key").to_string();
+                        let name = as_str(item, "app");
+                        let title = as_str(item, "title");
+                        let body = as_str(item, "text");
+                        egui::Frame::new()
+                            .fill(SURFACE_SOFT)
+                            .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    chip(ui, name, ACCENT, true);
+                                    let shown = if title.is_empty() { body } else { title };
+                                    text(ui, shown, 12.5, TEXT);
+                                    ui.with_layout(
+                                        Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if pill_button(ui, "Dismiss", PillKind::Ghost).clicked()
+                                            {
+                                                dismiss = Some((device.clone(), key.clone()));
+                                            }
+                                        },
+                                    );
+                                });
+                                if !body.is_empty() && body != title {
+                                    let preview: String = body.chars().take(160).collect();
+                                    text(ui, &preview, 11.5, TEXT_DIM);
+                                }
+                                let actions = as_array(item, "actions");
+                                if !actions.is_empty() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for (index, action) in actions.iter().enumerate() {
+                                            let label = as_str(action, "title");
+                                            if label.is_empty() {
+                                                continue;
+                                            }
+                                            if pill_button(ui, label, PillKind::Ghost).clicked() {
+                                                act = Some((
+                                                    device.clone(),
+                                                    key.clone(),
+                                                    index as i64,
+                                                ));
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                        ui.add_space(6.0);
+                    }
+                });
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            section(ui, "Codes and history");
+            if !otp.is_empty() {
+                ui.horizontal(|ui| {
+                    text(ui, "Latest code", 12.5, TEXT_DIM);
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        if pill_button(ui, "Copy", PillKind::Primary).clicked() {
+                            ui.ctx().copy_text(otp.clone());
+                        }
+                        ui.label(RichText::new(&otp).font(mono(15.0)).color(ACCENT));
+                    });
+                });
+                ui.add_space(8.0);
+                separator(ui);
+                ui.add_space(8.0);
+            }
+            if history.is_empty() {
+                empty_state(
+                    ui,
+                    "History is empty",
+                    "Dismissed notifications collect here.",
+                );
+            }
+            ScrollArea::vertical()
+                .id_salt("alerts-history")
+                .max_height(500.0)
+                .show(ui, |ui| {
+                    for item in history.iter().take(40) {
+                        let name = as_str(item, "app");
+                        let title = as_str(item, "title");
+                        text(ui, &format!("{name}  {title}"), 11.5, TEXT_MUTED);
+                        ui.add_space(3.0);
+                    }
+                });
+        });
+    });
+
+    if let Some((device, key)) = dismiss {
+        app.api.post(
+            Slot::Overview,
+            "/api/phone/notifications/action",
+            serde_json::json!({ "deviceId": device, "op": "dismiss", "key": key }),
+        );
+        app.api.notify("Dismissed on the phone");
+    }
+    if let Some((device, key, index)) = act {
+        app.api.post(
+            Slot::Overview,
+            "/api/phone/notifications/action",
+            serde_json::json!({
+                "deviceId": device,
+                "op": "action",
+                "key": key,
+                "actionIndex": index
+            }),
+        );
+        app.api.notify("Action sent");
+    }
+    if clear_all {
+        app.api.post(
+            Slot::Overview,
+            "/api/phone/notifications/action",
+            serde_json::json!({ "deviceId": "*", "op": "clear_all" }),
+        );
+        app.api.notify("Asked the phone to clear");
+    }
+}
+
 pub fn settings(app: &mut Desktop, ui: &mut egui::Ui) {
     ui.columns(2, |cols| {
         card(&mut cols[0], SURFACE, |ui| {
@@ -592,18 +743,43 @@ pub fn settings(app: &mut Desktop, ui: &mut egui::Ui) {
             separator(ui);
             ui.add_space(10.0);
             section(ui, "Preferences");
-            let prefs = &app.api.data.overview["prefs"];
-            for key in [
-                "clipboardHistoryEnabled",
-                "syncPasswords",
-                "incognitoClipboard",
-                "allowPcFiles",
-                "autoStart",
-            ] {
-                let value = if prefs[key] == true { "on" } else { "off" };
-                if prefs.get(key).is_some() {
-                    key_value(ui, key, value);
+            let prefs = app.api.data.overview["prefs"].clone();
+            let labels = [
+                ("clipboardHistoryEnabled", "Clipboard history"),
+                ("syncPasswords", "Sync passwords"),
+                ("incognitoClipboard", "Incognito clipboard"),
+                ("allowPcFiles", "Allow phone file access"),
+                ("autoStart", "Start with Windows"),
+            ];
+            for (key, label) in labels {
+                if prefs.get(key).is_none() {
+                    continue;
                 }
+                let on = prefs[key] == true;
+                ui.horizontal(|ui| {
+                    text(ui, label, 12.0, TEXT_DIM);
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        if pill_button(
+                            ui,
+                            if on { "On" } else { "Off" },
+                            if on {
+                                PillKind::Primary
+                            } else {
+                                PillKind::Ghost
+                            },
+                        )
+                        .clicked()
+                        {
+                            app.api.post(
+                                Slot::Overview,
+                                "/api/prefs",
+                                serde_json::json!({ key: !on }),
+                            );
+                            app.api.notify("Preference saved");
+                        }
+                    });
+                });
+                ui.add_space(3.0);
             }
         });
 
