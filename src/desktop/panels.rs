@@ -459,32 +459,47 @@ pub fn photos(app: &mut Desktop, ui: &mut egui::Ui) {
     }
     let ctx = ui.ctx().clone();
     let mut need: Vec<String> = Vec::new();
-    ScrollArea::vertical().id_salt("photos").show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            for item in items.iter().take(48) {
-                let id = as_str(item, "id").to_string();
-                if id.is_empty() {
-                    continue;
-                }
-                let name = as_str(item, "name");
-                let texture = app.photo_tex.get(&id).cloned();
-                ui.vertical(|ui| {
+    // Wrap inside the page scroller. A nested scroll area measures its content
+    // instead of the viewport, so the row would run off the right edge.
+    ui.horizontal_wrapped(|ui| {
+        for item in items.iter().take(48) {
+            let id = as_str(item, "id").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = as_str(item, "name");
+            let texture = app.photo_tex.get(&id).cloned();
+            // Fixed cells keep the grid aligned while thumbnails load.
+            ui.allocate_ui_with_layout(
+                Vec2::new(128.0, 148.0),
+                Layout::top_down(egui::Align::Center),
+                |ui| {
+                    let (image_rect, _) =
+                        ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
                     match texture {
                         Some(texture) => {
-                            ui.add(
-                                egui::Image::new(&texture).fit_to_exact_size(Vec2::splat(112.0)),
-                            );
+                            let size = texture.size_vec2();
+                            let scale = (112.0 / size.x).min(112.0 / size.y);
+                            let fitted =
+                                egui::Rect::from_center_size(image_rect.center(), size * scale);
+                            ui.painter().add(egui::Shape::image(
+                                texture.id(),
+                                fitted,
+                                egui::Rect::from_min_max(
+                                    egui::Pos2::ZERO,
+                                    egui::Pos2::new(1.0, 1.0),
+                                ),
+                                Color32::WHITE,
+                            ));
                         }
                         None => {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
                             ui.painter().rect_filled(
-                                rect,
+                                image_rect,
                                 CornerRadius::same(RADIUS_SMALL),
                                 SURFACE_SOFT,
                             );
                             ui.painter().text(
-                                rect.center(),
+                                image_rect.center(),
                                 Align2::CENTER_CENTER,
                                 "loading",
                                 body(10.5),
@@ -493,12 +508,12 @@ pub fn photos(app: &mut Desktop, ui: &mut egui::Ui) {
                             need.push(id.clone());
                         }
                     }
-                    let short: String = name.chars().take(14).collect();
+                    let short: String = name.chars().take(16).collect();
                     text(ui, &short, 10.5, TEXT_MUTED);
-                });
-                ui.add_space(6.0);
-            }
-        });
+                },
+            );
+            ui.add_space(4.0);
+        }
     });
     for id in need {
         app.ensure_photo(&ctx, &id);
