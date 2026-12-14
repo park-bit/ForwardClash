@@ -1,4 +1,4 @@
-﻿//! Native desktop window.
+//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -141,6 +141,7 @@ struct Desktop {
     thread_id: String,
     thread_device: String,
     drag_depth: usize,
+    fixed_scale: bool,
 }
 
 impl Desktop {
@@ -164,6 +165,7 @@ impl Desktop {
             thread_id: String::new(),
             thread_device: String::new(),
             drag_depth: 0,
+            fixed_scale: false,
         }
     }
 
@@ -235,8 +237,8 @@ impl Desktop {
             self.api.get(Slot::Doctor, "/api/doctor");
         }
         // A static backdrop means the window only repaints when something
-        // changes. Keep one slow tick for polls and toasts.
-        ctx.request_repaint_after(Duration::from_millis(1000));
+        // changes. Keep one slow tick so polls and toasts still advance.
+        ctx.request_repaint_after(Duration::from_millis(3000));
     }
 
     fn handle_window(&mut self, ctx: &egui::Context) {
@@ -372,6 +374,19 @@ impl eframe::App for Desktop {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_window(ctx);
+        if !self.fixed_scale {
+            self.fixed_scale = true;
+            let ppp = ctx.pixels_per_point();
+            if ppp > 1.01 {
+                // The toolkit reports the window size in device pixels while
+                // also rendering at the monitor scale, which draws the layout
+                // wider than the window. Normalise the scale once, then resize
+                // the window to the layout it was designed for.
+                ctx.set_zoom_factor(1.0 / ppp);
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(1180.0, 780.0)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(940.0, 640.0)));
+            }
+        }
         if self.api.pump() {
             ctx.request_repaint();
         }
@@ -472,11 +487,10 @@ fn run_window(app: &Arc<App>, url: &str) -> bool {
         data_dir: app.data_dir.to_string_lossy().into_owned(),
         version: env!("CARGO_PKG_VERSION").to_string(),
     };
-    let scale = crate::platform::system_dpi_scale();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0 / scale, 780.0 / scale])
-            .with_min_inner_size([940.0 / scale, 640.0 / scale])
+            .with_inner_size([1180.0, 780.0])
+            .with_min_inner_size([940.0, 640.0])
             .with_title("ForwardClash")
             .with_transparent(true)
             .with_visible(true),

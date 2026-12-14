@@ -32,18 +32,6 @@ pub fn enable_dpi_awareness() {
     imp::enable_dpi_awareness();
 }
 
-/// Monitor scale as a factor of 96 DPI, clamped to the range the window uses.
-pub fn system_dpi_scale() -> f32 {
-    #[cfg(windows)]
-    {
-        imp::system_dpi_scale().clamp(1.0, 2.0)
-    }
-    #[cfg(not(windows))]
-    {
-        1.0
-    }
-}
-
 /// Hides or shows the native window through the OS so the render loop keeps a
 /// valid surface. Hiding through the toolkit makes the event loop spin.
 pub fn set_window_visible(hwnd: isize, visible: bool) {
@@ -166,16 +154,6 @@ mod imp {
         }
     }
 
-    pub fn system_dpi_scale() -> f32 {
-        // SAFETY: plain query, no pointers.
-        let dpi = unsafe { GetDpiForSystem() };
-        if dpi == 0 {
-            1.0
-        } else {
-            dpi as f32 / 96.0
-        }
-    }
-
     pub fn set_window_visible(hwnd: isize, visible: bool) {
         if hwnd == 0 {
             return;
@@ -291,7 +269,6 @@ mod imp {
     #[link(name = "user32")]
     extern "system" {
         fn SetProcessDpiAwarenessContext(value: isize) -> i32;
-        fn GetDpiForSystem() -> u32;
         fn ShowWindow(h_wnd: *mut c_void, cmd: i32) -> i32;
         fn SetForegroundWindow(h_wnd: *mut c_void) -> i32;
         fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
