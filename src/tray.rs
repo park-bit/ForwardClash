@@ -482,6 +482,9 @@ fn open_shell(target: &str) {
 }
 
 pub fn open_desktop_app(url: &str) {
+    if super::desktop::request_show() {
+        return;
+    }
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     for env_var in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
         if let Ok(base) = std::env::var(env_var) {

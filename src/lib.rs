@@ -1,5 +1,8 @@
 mod cli;
+mod client;
 mod clip;
+#[cfg(windows)]
+mod desktop;
 mod devices;
 mod doctor;
 mod files;
@@ -614,7 +617,6 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         );
         println!();
     }
-
     clip::spawn_watcher(app.clone());
     localsend::spawn(app.clone());
 
@@ -622,7 +624,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     {
         tray::ensure_default_startup(&app.data_dir);
         devices::spawn(app.clone(), tray::notify_devices_changed);
-        tray::spawn(app.clone(), url);
+        tray::spawn(app.clone(), url.clone());
     }
     #[cfg(not(windows))]
     devices::spawn(app.clone(), || {});
@@ -639,13 +641,25 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         })
         .collect();
 
+    #[cfg(windows)]
+    {
+        // The native window owns the main thread. When it cannot start, the
+        // browser companion still opens so the PC side keeps working.
+        let force_browser = std::env::var("FORWARDCLASH_WEB").is_ok();
+        let started = !force_browser && desktop::run(&app, &url, minimized).is_ok();
+        if !started && !minimized {
+            let open_url = local_url.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(120));
+                tray::open_desktop_app(&open_url);
+            });
+        }
+    }
+    #[cfg(not(windows))]
     if !minimized {
         let open_url = local_url.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(120));
-            #[cfg(windows)]
-            tray::open_desktop_app(&open_url);
-            #[cfg(not(windows))]
             let _ = platform::open_url(&open_url);
         });
     }

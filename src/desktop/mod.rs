@@ -1,0 +1,505 @@
+//! Native desktop window.
+//!
+//! The window is a client of the local server, so it never blocks on disk or
+//! network work and keeps feature parity with the browser companion. Windows
+//! only for now; the other targets keep the browser interface.
+
+mod api;
+mod panels;
+mod theme;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense,
+    Stroke, StrokeKind, Vec2,
+};
+use serde_json::Value;
+
+use crate::App;
+use api::{Api, Slot};
+use theme::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Home,
+    Clipboard,
+    Files,
+    Messages,
+    Settings,
+}
+
+impl Page {
+    fn title(self) -> &'static str {
+        match self {
+            Page::Home => "Home",
+            Page::Clipboard => "Clipboard",
+            Page::Files => "Files",
+            Page::Messages => "Messages",
+            Page::Settings => "Settings",
+        }
+    }
+
+    fn subtitle(self) -> &'static str {
+        match self {
+            Page::Home => "Pair, connect and reach your phone",
+            Page::Clipboard => "Text on both clipboards",
+            Page::Files => "Drop a file to send it to the phone",
+            Page::Messages => "Threads relayed from the phone",
+            Page::Settings => "Paths, permissions and diagnostics",
+        }
+    }
+}
+
+pub struct Meta {
+    pub url: String,
+    pub token: String,
+    pub port: u16,
+    pub inbox: String,
+    pub outbox: String,
+    pub data_dir: String,
+    pub version: String,
+}
+
+static SHOW_REQUEST: AtomicBool = AtomicBool::new(false);
+static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
+
+pub fn request_show() -> bool {
+    let Some(ctx) = CONTEXT.get() else {
+        return false;
+    };
+    SHOW_REQUEST.store(true, Ordering::Relaxed);
+    ctx.request_repaint();
+    true
+}
+
+struct Desktop {
+    meta: Meta,
+    api: Api,
+    page: Page,
+    seconds: f32,
+    last_poll: Instant,
+    last_slow_poll: Instant,
+    clip_input: String,
+    message_input: String,
+    file_input: String,
+    active_device: String,
+    thread_id: String,
+    thread_device: String,
+    hidden: bool,
+    drag_depth: usize,
+}
+
+impl Desktop {
+    fn new(meta: Meta, minimized: bool) -> Self {
+        let api = Api::new(meta.port, meta.token.clone());
+        Self {
+            meta,
+            api,
+            page: Page::Home,
+            seconds: 0.0,
+            last_poll: Instant::now() - Duration::from_secs(5),
+            last_slow_poll: Instant::now() - Duration::from_secs(30),
+            clip_input: String::new(),
+            message_input: String::new(),
+            file_input: String::new(),
+            active_device: String::new(),
+            thread_id: String::new(),
+            thread_device: String::new(),
+            hidden: minimized,
+            drag_depth: 0,
+        }
+    }
+
+    fn poll(&mut self, ctx: &egui::Context, force: bool) {
+        let now = Instant::now();
+        if force || now.duration_since(self.last_poll) >= Duration::from_secs(2) {
+            self.last_poll = now;
+            self.api.get(Slot::Overview, "/api/overview");
+            self.api.get(Slot::Clip, "/api/clip");
+            self.api.get(Slot::Threads, "/api/phone/messages/thread");
+            if !self.active_device.is_empty() {
+                let path = format!("/api/phone/messages/thread?deviceId={}", self.active_device);
+                self.api.get(Slot::Threads, &path);
+            }
+            if !self.thread_id.is_empty() {
+                let path = panels::thread_path(&self.thread_id, &self.thread_device);
+                self.api.get(Slot::Thread, &path);
+            }
+        }
+        if force || now.duration_since(self.last_slow_poll) >= Duration::from_secs(12) {
+            self.last_slow_poll = now;
+            self.api.get(Slot::Devices, "/api/devices");
+            self.api.get(Slot::Files, "/api/files/all");
+            self.api.get(Slot::ClipHistory, "/api/clip/history");
+        }
+        if self.api.data.doctor.is_null() {
+            self.api.get(Slot::Doctor, "/api/doctor");
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    fn handle_window(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) {
+            // Closing hides to the tray. The tray menu quit item ends the app.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden = true;
+        }
+        if SHOW_REQUEST.swap(false, Ordering::Relaxed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.hidden = false;
+            self.poll(ctx, true);
+        }
+    }
+
+    fn rail(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(18.0);
+        let (mark, _) = ui.allocate_exact_size(Vec2::new(30.0, 30.0), Sense::hover());
+        theme::icon(ui.painter(), mark, Icon::Phone, ACCENT);
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new("ForwardClash")
+                .font(heading(14.5))
+                .color(TEXT),
+        );
+        ui.label(
+            RichText::new("phone and PC")
+                .font(body(11.0))
+                .color(TEXT_MUTED),
+        );
+        ui.add_space(18.0);
+        for (page, icon_kind, label) in [
+            (Page::Home, Icon::Home, "Home"),
+            (Page::Clipboard, Icon::Clipboard, "Clipboard"),
+            (Page::Files, Icon::Files, "Files"),
+            (Page::Messages, Icon::Message, "Messages"),
+            (Page::Settings, Icon::Settings, "Settings"),
+        ] {
+            if icon_button(ui, icon_kind, label, self.page == page).clicked() {
+                self.page = page;
+            }
+            ui.add_space(2.0);
+        }
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            ui.add_space(14.0);
+            for err in self.api.errors.iter().rev().take(2) {
+                ui.add(egui::Label::new(RichText::new(err).font(body(10.5)).color(DANGER)).wrap());
+            }
+            ui.add_space(6.0);
+            let status = self.status_line();
+            chip(ui, &status.0, status.1, true);
+        });
+    }
+
+    fn status_line(&self) -> (String, Color32) {
+        let devices = &self.api.data.devices;
+        let list = devices["devices"].as_array();
+        let paired = list
+            .map(|l| l.iter().filter(|d| d["paired"] == true).count())
+            .unwrap_or(0);
+        if paired > 0 {
+            (format!("{paired} connected"), ACCENT)
+        } else if list.is_some_and(|l| !l.is_empty()) {
+            ("Phone visible".to_string(), WARN)
+        } else {
+            ("Waiting for phone".to_string(), TEXT_MUTED)
+        }
+    }
+
+    fn header(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(self.page.title())
+                        .font(heading(24.0))
+                        .color(TEXT),
+                );
+                ui.label(
+                    RichText::new(self.page.subtitle())
+                        .font(body(12.0))
+                        .color(TEXT_MUTED),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if pill_button(ui, "Refresh", PillKind::Ghost).clicked() {
+                    self.poll(ui.ctx(), true);
+                }
+                ui.add_space(6.0);
+                if pill_button(ui, "Ring phone", PillKind::Ghost).clicked() {
+                    self.api
+                        .post(Slot::Overview, "/api/phone/ring", serde_json::json!({}));
+                    self.api.notify("Ringing the phone");
+                }
+                ui.add_space(6.0);
+                if pill_button(ui, "Mirror", PillKind::Primary).clicked() {
+                    self.start_mirror();
+                }
+            });
+        });
+        ui.add_space(14.0);
+        if let Some(text) = self.api.toast_text() {
+            let text = text.to_string();
+            chip(ui, &text, ACCENT, false);
+        }
+    }
+
+    fn start_mirror(&mut self) {
+        self.api.post(
+            Slot::Overview,
+            "/api/mirror",
+            serde_json::json!({ "deviceId": self.active_device }),
+        );
+        self.api.notify("Starting mirror");
+    }
+
+    fn body(&mut self, ui: &mut egui::Ui) {
+        match self.page {
+            Page::Home => panels::home(self, ui),
+            Page::Clipboard => panels::clipboard(self, ui),
+            Page::Files => panels::files(self, ui),
+            Page::Messages => panels::messages(self, ui),
+            Page::Settings => panels::settings(self, ui),
+        }
+    }
+}
+
+impl eframe::App for Desktop {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_window(ctx);
+        if self.hidden {
+            return;
+        }
+        self.seconds += ctx.input(|i| i.stable_dt);
+        if self.api.pump() {
+            ctx.request_repaint();
+        }
+        self.poll(ctx, false);
+
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let paths: Vec<String> = dropped
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            self.api.post(
+                Slot::Files,
+                "/api/outbox/stage",
+                serde_json::json!({ "paths": paths }),
+            );
+            self.api
+                .notify(format!("Sent {} item(s) to the phone", paths.len()));
+            self.page = Page::Files;
+        }
+        self.drag_depth = ctx.input(|i| i.raw.hovered_files.len());
+
+        let full = ctx.screen_rect();
+        ambient(
+            &ctx.layer_painter(egui::LayerId::background()),
+            full,
+            self.seconds,
+        );
+
+        egui::SidePanel::left("rail")
+            .exact_width(196.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(12, 15, 19, 150))
+                    .inner_margin(egui::Margin::symmetric(14, 0))
+                    .stroke(Stroke::new(1.0_f32, HAIRLINE_DIM)),
+            )
+            .show(ctx, |ui| self.rail(ui));
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(26, 0)))
+            .show(ctx, |ui| {
+                self.header(ui);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.body(ui);
+                        ui.add_space(26.0);
+                    });
+            });
+
+        if self.drag_depth > 0 {
+            let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("drop-veil"));
+            let painter = ctx.layer_painter(layer);
+            painter.rect_filled(full, 0.0, Color32::from_rgba_unmultiplied(9, 12, 15, 190));
+            let card_rect = Rect::from_center_size(full.center(), Vec2::new(360.0, 140.0));
+            painter.rect_filled(card_rect, CornerRadius::same(RADIUS), SURFACE);
+            painter.rect_stroke(
+                card_rect,
+                CornerRadius::same(RADIUS),
+                Stroke::new(1.5_f32, ACCENT_SOFT),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                card_rect.center() - Vec2::new(0.0, 12.0),
+                Align2::CENTER_CENTER,
+                "Drop to send to your phone",
+                heading(17.0),
+                TEXT,
+            );
+            painter.text(
+                card_rect.center() + Vec2::new(0.0, 14.0),
+                Align2::CENTER_CENTER,
+                "Files and folders land in the send folder",
+                body(12.0),
+                TEXT_MUTED,
+            );
+        }
+    }
+}
+
+pub fn run(app: &Arc<App>, url: &str, minimized: bool) -> Result<(), eframe::Error> {
+    let meta = Meta {
+        url: url.to_string(),
+        token: app.token.clone(),
+        port: app.port,
+        inbox: app.inbox.to_string_lossy().into_owned(),
+        outbox: app.outbox.to_string_lossy().into_owned(),
+        data_dir: app.data_dir.to_string_lossy().into_owned(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1180.0, 780.0])
+            .with_min_inner_size([940.0, 640.0])
+            .with_title("ForwardClash")
+            .with_transparent(true)
+            .with_visible(!minimized),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "ForwardClash",
+        options,
+        Box::new(move |cc| {
+            let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
+            let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
+            style(&cc.egui_ctx);
+            CONTEXT.set(cc.egui_ctx.clone()).ok();
+            Ok(Box::new(Desktop::new(meta, minimized)))
+        }),
+    )
+}
+
+fn style(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.override_text_color = Some(TEXT);
+    visuals.panel_fill = Color32::TRANSPARENT;
+    visuals.window_fill = Color32::TRANSPARENT;
+    visuals.extreme_bg_color = Color32::from_rgba_unmultiplied(8, 10, 13, 200);
+    visuals.faint_bg_color = Color32::from_rgba_unmultiplied(255, 255, 255, 8);
+    visuals.widgets.noninteractive.bg_fill = Color32::TRANSPARENT;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, HAIRLINE);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgba_unmultiplied(255, 255, 255, 10);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, HAIRLINE);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgba_unmultiplied(255, 255, 255, 18);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_SOFT);
+    visuals.widgets.active.bg_fill = ACCENT_DIM;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    visuals.selection.bg_fill = ACCENT_DIM;
+    visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
+    visuals.window_corner_radius = CornerRadius::same(RADIUS);
+    visuals.window_shadow = egui::epaint::Shadow {
+        offset: [0, 18],
+        blur: 42,
+        spread: 0,
+        color: Color32::from_black_alpha(120),
+    };
+    ctx.set_visuals(visuals);
+    ctx.style_mut(|s| {
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.button_padding = Vec2::new(12.0, 6.0);
+        s.text_styles
+            .insert(egui::TextStyle::Body, FontId::proportional(13.0));
+        s.text_styles
+            .insert(egui::TextStyle::Button, FontId::proportional(12.5));
+        s.text_styles
+            .insert(egui::TextStyle::Small, FontId::proportional(11.0));
+    });
+}
+
+// Shared helpers used by the panels.
+
+pub fn text(ui: &mut egui::Ui, value: &str, size: f32, color: Color32) {
+    ui.label(RichText::new(value).font(body(size)).color(color));
+}
+
+pub fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(title).font(heading(14.5)).color(TEXT));
+    ui.add_space(6.0);
+}
+
+pub fn qr(painter: &egui::Painter, rect: Rect, payload: &str, tint: Color32) {
+    let Ok(code) = qrcode::QrCode::new(payload.as_bytes()) else {
+        return;
+    };
+    let width = code.width();
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(10),
+        Color32::from_rgb(238, 244, 246),
+    );
+    let padding = 10.0;
+    let inner = rect.shrink(padding);
+    let cell = (inner.width() / width as f32).min(inner.height() / width as f32);
+    let origin = Pos2::new(
+        inner.left() + (inner.width() - cell * width as f32) / 2.0,
+        inner.top() + (inner.height() - cell * width as f32) / 2.0,
+    );
+    for (index, color) in code.to_colors().into_iter().enumerate() {
+        if color == qrcode::Color::Dark {
+            let x = index % width;
+            let y = index / width;
+            let cell_rect = Rect::from_min_size(
+                Pos2::new(origin.x + x as f32 * cell, origin.y + y as f32 * cell),
+                Vec2::splat(cell + 0.4),
+            );
+            painter.rect_filled(cell_rect, 0.0, tint);
+        }
+    }
+}
+
+pub fn as_array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+pub fn as_str<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+pub fn bytes(size: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = size as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{} {}", size, UNITS[0])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}

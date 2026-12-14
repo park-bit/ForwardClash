@@ -1,0 +1,681 @@
+//! Pages of the native window.
+
+use eframe::egui::{
+    self, Color32, CornerRadius, Layout, RichText, ScrollArea, Sense, TextEdit, Vec2,
+};
+use serde_json::Value;
+
+use super::api::Slot;
+use super::theme::*;
+use super::{as_array, as_str, bytes, section, text, Desktop};
+
+pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
+    let pair_url = app.meta.url.clone();
+    let web_url = app.meta.url.clone();
+    let version = app.meta.version.clone();
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            section(ui, "Connect a phone");
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(148.0), Sense::hover());
+                super::qr(ui.painter(), rect, &pair_url, Color32::from_rgb(12, 16, 20));
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    text(
+                        ui,
+                        "Scan with the phone camera, or open the link below.",
+                        12.0,
+                        TEXT_DIM,
+                    );
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(&pair_url).font(mono(11.0)).color(ACCENT));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if pill_button(ui, "Copy link", PillKind::Ghost).clicked() {
+                            ui.ctx().copy_text(pair_url.clone());
+                        }
+                        if pill_button(ui, "Open in browser", PillKind::Ghost).clicked() {
+                            let _ = crate::platform::open_url(&web_url);
+                        }
+                    });
+                });
+            });
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            section(ui, "This PC");
+            key_value(ui, "Version", &version);
+            separator(ui);
+            let paired: Vec<&Value> = as_array(&app.api.data.devices, "devices")
+                .iter()
+                .filter(|d| d["paired"] == true)
+                .collect();
+            key_value(
+                ui,
+                "Phones",
+                &if paired.is_empty() {
+                    "none connected".to_string()
+                } else {
+                    paired
+                        .iter()
+                        .map(|d| as_str(d, "name").to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+            );
+            separator(ui);
+            key_value(ui, "Address", &host_of(&app.meta.url));
+            separator(ui);
+            key_value(
+                ui,
+                "Notifications",
+                &as_array(&app.api.data.overview, "notifications")
+                    .len()
+                    .to_string(),
+            );
+        });
+    });
+
+    ui.add_space(14.0);
+
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            section(ui, "Devices");
+            let list = as_array(&app.api.data.devices, "devices");
+            if list.is_empty() {
+                empty_state(
+                    ui,
+                    "No phone seen yet",
+                    "Open the app on the phone while both are on the same Wi-Fi.",
+                );
+            }
+            let mut connect: Option<String> = None;
+            let mut ring = false;
+            let mut mirror = false;
+            for device in list {
+                let id = as_str(device, "id").to_string();
+                let name = as_str(device, "name");
+                let paired = device["paired"] == true;
+                let transport = as_str(device, "transport");
+                let battery = device["battery"].as_i64();
+                let selected = app.active_device == id;
+                let response = ui
+                    .allocate_ui(Vec2::new(ui.available_width(), 46.0), |ui| {
+                        egui::Frame::new()
+                            .fill(if selected { ACCENT_DIM } else { SURFACE_SOFT })
+                            .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        text(ui, name, 13.0, TEXT);
+                                        ui.horizontal(|ui| {
+                                            chip(
+                                                ui,
+                                                if paired { "connected" } else { transport },
+                                                if paired { ACCENT } else { TEXT_MUTED },
+                                                true,
+                                            );
+                                            if let Some(bat) = battery {
+                                                chip(ui, &format!("{bat}%"), TEXT_DIM, false);
+                                            }
+                                        });
+                                    });
+                                    ui.with_layout(
+                                        Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if paired {
+                                                if pill_button(ui, "Mirror", PillKind::Primary)
+                                                    .clicked()
+                                                {
+                                                    mirror = true;
+                                                }
+                                            } else if pill_button(ui, "Connect", PillKind::Primary)
+                                                .clicked()
+                                            {
+                                                connect = Some(id.clone());
+                                            }
+                                            if pill_button(ui, "Ring", PillKind::Ghost).clicked() {
+                                                ring = true;
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                    })
+                    .response;
+                if response.interact(Sense::click()).clicked() {
+                    app.active_device = id.clone();
+                }
+                ui.add_space(6.0);
+            }
+            if let Some(id) = connect {
+                app.active_device = id.clone();
+                app.api.post(
+                    Slot::Devices,
+                    "/api/devices/connect",
+                    serde_json::json!({ "id": id }),
+                );
+                app.api.notify("Connecting");
+            }
+            if ring {
+                app.api
+                    .post(Slot::Overview, "/api/phone/ring", serde_json::json!({}));
+                app.api.notify("Ringing the phone");
+            }
+            if mirror {
+                app.start_mirror();
+            }
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            section(ui, "Activity");
+            let overview = &app.api.data.overview;
+            let stats = [
+                ("Notifications", as_array(overview, "notifications").len()),
+                ("Threads", as_array(&app.api.data.threads, "threads").len()),
+                ("Calls", as_array(overview, "calls").len()),
+                ("Queued", as_array(overview, "queue").len()),
+                ("Tasks", as_array(overview, "tasks").len()),
+            ];
+            for (label, value) in stats {
+                ui.horizontal(|ui| {
+                    text(ui, label, 12.5, TEXT_DIM);
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        text(ui, &value.to_string(), 13.0, TEXT);
+                    });
+                });
+                ui.add_space(2.0);
+            }
+            ui.add_space(8.0);
+            separator(ui);
+            ui.add_space(8.0);
+            section(ui, "Quick actions");
+            ui.horizontal_wrapped(|ui| {
+                if pill_button(ui, "Ring phone", PillKind::Ghost).clicked() {
+                    app.api
+                        .post(Slot::Overview, "/api/phone/ring", serde_json::json!({}));
+                    app.api.notify("Ringing the phone");
+                }
+                if pill_button(ui, "Sync clipboard", PillKind::Ghost).clicked() {
+                    app.api.get(Slot::Clip, "/api/clip");
+                }
+                if pill_button(ui, "Doctor", PillKind::Ghost).clicked() {
+                    app.api.get(Slot::Doctor, "/api/doctor");
+                    app.page = super::Page::Settings;
+                }
+            });
+        });
+    });
+}
+
+pub fn clipboard(app: &mut Desktop, ui: &mut egui::Ui) {
+    let clip = app.api.data.clip.clone();
+    let kind = as_str(&clip, "kind").to_string();
+    let current = as_str(&clip, "text").to_string();
+
+    card(ui, SURFACE, |ui| {
+        section(ui, "From this PC");
+        if kind == "text" {
+            text(ui, &current, 13.0, TEXT);
+        } else if kind == "image" {
+            text(ui, "An image is on the clipboard", 13.0, TEXT_DIM);
+        } else {
+            text(ui, "Clipboard is empty", 13.0, TEXT_MUTED);
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let field = ui.add(
+                TextEdit::singleline(&mut app.clip_input)
+                    .hint_text("Text to put on both clipboards")
+                    .desired_width(ui.available_width() - 120.0),
+            );
+            let send = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let clicked = pill_button(ui, "Send", PillKind::Primary).clicked();
+            if (clicked || send) && !app.clip_input.trim().is_empty() {
+                let body = serde_json::json!({ "text": app.clip_input.clone() });
+                app.api.post(Slot::Clip, "/api/clip", body);
+                app.clip_input.clear();
+                app.api.notify("Sent to the phone");
+            }
+        });
+    });
+
+    ui.add_space(14.0);
+    card(ui, SURFACE, |ui| {
+        section(ui, "History");
+        let items = as_array(&app.api.data.clip_history, "items");
+        if items.is_empty() {
+            empty_state(
+                ui,
+                "Nothing saved yet",
+                "Clipboard text appears here while history is on.",
+            );
+            return;
+        }
+        let mut copy: Option<u64> = None;
+        let mut pin: Option<(u64, bool)> = None;
+        let mut delete: Option<u64> = None;
+        ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            for item in items.iter().take(60) {
+                let id = item["id"].as_u64().unwrap_or(0);
+                let pinned = item["pinned"] == true;
+                let device = as_str(item, "device");
+                let content = as_str(item, "text");
+                egui::Frame::new()
+                    .fill(SURFACE_SOFT)
+                    .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                let preview: String = content.chars().take(160).collect();
+                                text(ui, &preview, 12.5, TEXT);
+                                chip(ui, device, TEXT_MUTED, false);
+                            });
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if pill_button(
+                                    ui,
+                                    if pinned { "Unpin" } else { "Pin" },
+                                    PillKind::Ghost,
+                                )
+                                .clicked()
+                                {
+                                    pin = Some((id, !pinned));
+                                }
+                                if pill_button(ui, "Copy", PillKind::Ghost).clicked() {
+                                    copy = Some(id);
+                                }
+                                if pill_button(ui, "Delete", PillKind::Ghost).clicked() {
+                                    delete = Some(id);
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+        });
+        if let Some(id) = copy {
+            app.api.post(
+                Slot::ClipHistory,
+                "/api/clip/copy-history",
+                serde_json::json!({ "id": id }),
+            );
+            app.api.notify("Copied to both clipboards");
+        }
+        if let Some((id, pinned)) = pin {
+            app.api.post(
+                Slot::ClipHistory,
+                "/api/clip/pin",
+                serde_json::json!({ "id": id, "pinned": pinned }),
+            );
+        }
+        if let Some(id) = delete {
+            app.api.post(
+                Slot::ClipHistory,
+                "/api/clip/delete",
+                serde_json::json!({ "id": id }),
+            );
+        }
+    });
+}
+
+pub fn files(app: &mut Desktop, ui: &mut egui::Ui) {
+    let files_data = app.api.data.files.clone();
+    let inbox_dir = as_str(&files_data, "inboxDir").to_string();
+    let outbox_dir = as_str(&files_data, "outboxDir").to_string();
+
+    card(ui, SURFACE, |ui| {
+        section(ui, "Send to phone");
+        text(
+            ui,
+            "Drop files anywhere in this window, or paste a path.",
+            12.0,
+            TEXT_DIM,
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let field = ui.add(
+                TextEdit::singleline(&mut app.file_input)
+                    .hint_text("C:\\path\\to\\file")
+                    .desired_width(ui.available_width() - 110.0),
+            );
+            let send = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if pill_button(ui, "Stage", PillKind::Primary).clicked() || send {
+                let path = app.file_input.trim().to_string();
+                if !path.is_empty() {
+                    app.api.post(
+                        Slot::Files,
+                        "/api/outbox/stage",
+                        serde_json::json!({ "paths": [path] }),
+                    );
+                    app.file_input.clear();
+                    app.api.notify("Staged in the send folder");
+                }
+            }
+        });
+    });
+
+    ui.add_space(14.0);
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            ui.horizontal(|ui| {
+                section(ui, "For the phone");
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pill_button(ui, "Open folder", PillKind::Ghost).clicked() {
+                        let _ = crate::platform::open_target(&outbox_dir);
+                    }
+                });
+            });
+            let mut delete: Option<String> = None;
+            let outbox = as_array(&files_data, "outbox");
+            if outbox.is_empty() {
+                empty_state(
+                    ui,
+                    "Nothing staged",
+                    "Files you send appear here until the phone fetches them.",
+                );
+            }
+            ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                for entry in outbox {
+                    let name = as_str(entry, "name");
+                    let size = entry["size"].as_u64().unwrap_or(0);
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            text(ui, name, 12.5, TEXT);
+                            text(ui, &bytes(size), 11.0, TEXT_MUTED);
+                        });
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if pill_button(ui, "Remove", PillKind::Ghost).clicked() {
+                                delete = Some(name.to_string());
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+            if let Some(name) = delete {
+                app.api.post(
+                    Slot::Files,
+                    "/api/files/delete",
+                    serde_json::json!({ "name": name, "box": "outbox" }),
+                );
+            }
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            ui.horizontal(|ui| {
+                section(ui, "From the phone");
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pill_button(ui, "Open folder", PillKind::Ghost).clicked() {
+                        let _ = crate::platform::open_target(&inbox_dir);
+                    }
+                });
+            });
+            let inbox = as_array(&files_data, "inbox");
+            if inbox.is_empty() {
+                empty_state(
+                    ui,
+                    "Nothing received",
+                    "Files shared from the phone land here.",
+                );
+            }
+            ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                for entry in inbox {
+                    let name = as_str(entry, "name");
+                    let size = entry["size"].as_u64().unwrap_or(0);
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            text(ui, name, 12.5, TEXT);
+                            text(ui, &bytes(size), 11.0, TEXT_MUTED);
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+        });
+    });
+}
+
+pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
+    let threads = app.api.data.threads.clone();
+    let list = as_array(&threads, "threads").to_vec();
+    let messages = as_array(&threads, "messages").to_vec();
+    let selected = app.thread_id.clone();
+
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            section(ui, "Threads");
+            if list.is_empty() {
+                empty_state(
+                    ui,
+                    "No threads yet",
+                    "Sync messages from the phone companion.",
+                );
+            }
+            let mut pick: Option<(String, String, String)> = None;
+            ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
+                for thread in &list {
+                    let id = as_str(thread, "threadId").to_string();
+                    let device = as_str(thread, "deviceId").to_string();
+                    let name = {
+                        let contact = as_str(thread, "name");
+                        let address = as_str(thread, "address");
+                        if contact.is_empty() {
+                            address.to_string()
+                        } else {
+                            contact.to_string()
+                        }
+                    };
+                    let snippet = as_str(thread, "snippet");
+                    let active = selected == id;
+                    let response = ui
+                        .allocate_ui(Vec2::new(ui.available_width(), 44.0), |ui| {
+                            egui::Frame::new()
+                                .fill(if active { ACCENT_DIM } else { SURFACE_SOFT })
+                                .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                                .inner_margin(egui::Margin::symmetric(12, 6))
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        text(ui, &name, 12.5, TEXT);
+                                        let preview: String = snippet.chars().take(44).collect();
+                                        text(ui, &preview, 11.0, TEXT_MUTED);
+                                    });
+                                });
+                        })
+                        .response;
+                    if response.interact(Sense::click()).clicked() {
+                        pick = Some((id.clone(), device.clone(), name.clone()));
+                    }
+                    ui.add_space(4.0);
+                }
+            });
+            if let Some((id, device, _)) = pick {
+                app.thread_id = id.clone();
+                app.thread_device = device.clone();
+                app.api.get(Slot::Thread, &thread_path(&id, &device));
+            }
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            section(ui, "Conversation");
+            if as_array(&app.api.data.thread, "messages").is_empty() && messages.is_empty() {
+                empty_state(
+                    ui,
+                    "Pick a thread",
+                    "Messages load from the phone on demand.",
+                );
+                return;
+            }
+            let shown: Vec<Value> = if app.thread_id.is_empty() {
+                messages.clone()
+            } else {
+                as_array(&app.api.data.thread, "messages").to_vec()
+            };
+            ScrollArea::vertical()
+                .max_height(330.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for message in &shown {
+                        let outgoing = message["outgoing"] == true;
+                        let body = as_str(message, "text");
+                        let align = if outgoing {
+                            Layout::right_to_left(egui::Align::TOP)
+                        } else {
+                            Layout::left_to_right(egui::Align::TOP)
+                        };
+                        ui.with_layout(align, |ui| {
+                            egui::Frame::new()
+                                .fill(if outgoing { ACCENT_DIM } else { SURFACE_SOFT })
+                                .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                                .inner_margin(egui::Margin::symmetric(12, 7))
+                                .show(ui, |ui| {
+                                    ui.set_max_width(320.0);
+                                    text(ui, body, 12.5, TEXT);
+                                });
+                        });
+                        ui.add_space(5.0);
+                    }
+                });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let field = ui.add(
+                    TextEdit::singleline(&mut app.message_input)
+                        .hint_text("Reply")
+                        .desired_width(ui.available_width() - 100.0),
+                );
+                let send = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let clicked = pill_button(ui, "Send", PillKind::Primary).clicked();
+                if (clicked || send) && !app.message_input.trim().is_empty() {
+                    let thread = list
+                        .iter()
+                        .find(|t| as_str(t, "threadId") == app.thread_id)
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let body = serde_json::json!({
+                        "deviceId": app.thread_device,
+                        "address": as_str(&thread, "address"),
+                        "text": app.message_input,
+                        "op": "send",
+                    });
+                    app.api
+                        .post(Slot::Threads, "/api/phone/messages/send", body);
+                    app.message_input.clear();
+                    app.api.notify("Message queued for the phone");
+                }
+            });
+        });
+    });
+}
+
+pub fn settings(app: &mut Desktop, ui: &mut egui::Ui) {
+    ui.columns(2, |cols| {
+        card(&mut cols[0], SURFACE, |ui| {
+            section(ui, "Folders");
+            key_value(ui, "From phone", &app.meta.inbox);
+            ui.add_space(4.0);
+            key_value(ui, "To phone", &app.meta.outbox);
+            ui.add_space(4.0);
+            key_value(ui, "Data", &app.meta.data_dir);
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if pill_button(ui, "Open received", PillKind::Ghost).clicked() {
+                    let path = app.meta.inbox.clone();
+                    let _ = crate::platform::open_target(&path);
+                }
+                if pill_button(ui, "Open send", PillKind::Ghost).clicked() {
+                    let path = app.meta.outbox.clone();
+                    let _ = crate::platform::open_target(&path);
+                }
+            });
+            ui.add_space(12.0);
+            separator(ui);
+            ui.add_space(10.0);
+            section(ui, "Preferences");
+            let prefs = &app.api.data.overview["prefs"];
+            for key in [
+                "clipboardHistoryEnabled",
+                "syncPasswords",
+                "incognitoClipboard",
+                "allowPcFiles",
+                "autoStart",
+            ] {
+                let value = if prefs[key] == true { "on" } else { "off" };
+                if prefs.get(key).is_some() {
+                    key_value(ui, key, value);
+                }
+            }
+        });
+
+        card(&mut cols[1], SURFACE, |ui| {
+            ui.horizontal(|ui| {
+                section(ui, "Doctor");
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pill_button(ui, "Run checks", PillKind::Primary).clicked() {
+                        app.api.get(Slot::Doctor, "/api/doctor");
+                    }
+                });
+            });
+            let checks = as_array(&app.api.data.doctor, "checks");
+            if checks.is_empty() {
+                empty_state(
+                    ui,
+                    "Not run yet",
+                    "Checks cover the bridge, firewall, tools and phone link.",
+                );
+            }
+            ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+                for check in checks {
+                    let status = as_str(check, "status");
+                    let color = match status {
+                        "ok" => ACCENT,
+                        "warn" => WARN,
+                        _ => DANGER,
+                    };
+                    let title = as_str(check, "title");
+                    let detail = as_str(check, "detail");
+                    egui::Frame::new()
+                        .fill(SURFACE_SOFT)
+                        .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.painter().circle_filled(
+                                    ui.cursor().min + Vec2::new(5.0, 9.0),
+                                    4.0,
+                                    color,
+                                );
+                                ui.add_space(16.0);
+                                ui.vertical(|ui| {
+                                    text(ui, title, 12.5, TEXT);
+                                    if !detail.is_empty() {
+                                        text(ui, detail, 11.0, TEXT_MUTED);
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(5.0);
+                }
+            });
+        });
+    });
+}
+
+// Small wrappers keep the panels readable.
+
+/// `http://192.168.1.18:8765/#token` becomes `192.168.1.18:8765`.
+fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    rest.split(['/', '#']).next().unwrap_or(rest).to_string()
+}
+
+pub fn thread_path(id: &str, device: &str) -> String {
+    let encode = |value: &str| -> String {
+        percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC).to_string()
+    };
+    format!(
+        "/api/phone/messages/thread?id={}&deviceId={}",
+        encode(id),
+        encode(device)
+    )
+}

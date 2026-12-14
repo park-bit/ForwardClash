@@ -1,7 +1,6 @@
 //! Command-line mode talking to a running ForwardClash local instance.
 
-use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -122,49 +121,7 @@ fn local_api(
     body: Option<&Value>,
 ) -> Result<Value, String> {
     let token = load_token(data_dir).map_err(|_| "missing pairing token".to_string())?;
-    let mut stream = TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        Duration::from_secs(3),
-    )
-    .map_err(|_| format!("ForwardClash is not running on 127.0.0.1:{port}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-
-    let payload = body.map(|v| v.to_string()).unwrap_or_default();
-    let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Token: {token}\r\nConnection: close\r\n"
-    );
-    if body.is_some() {
-        req.push_str(&format!(
-            "Content-Type: application/json\r\nContent-Length: {}\r\n",
-            payload.len()
-        ));
-    }
-    req.push_str("\r\n");
-    req.push_str(&payload);
-
-    stream
-        .write_all(req.as_bytes())
-        .map_err(|e| e.to_string())?;
-    stream.flush().map_err(|e| e.to_string())?;
-    let mut raw = String::new();
-    stream.read_to_string(&mut raw).map_err(|e| e.to_string())?;
-    let (head, body_str) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
-    let code = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .and_then(|s| s.parse::<u16>().ok())
-        .unwrap_or(500);
-    let parsed: Value =
-        serde_json::from_str(body_str).unwrap_or_else(|_| json!({ "raw": body_str }));
-    if code >= 400 {
-        let msg = parsed["error"]
-            .as_str()
-            .unwrap_or("request failed")
-            .to_string();
-        return Err(msg);
-    }
-    Ok(parsed)
+    crate::client::call(port, &token, method, path, body)
 }
 
 fn cmd_status(data_dir: &Path, port: u16) -> i32 {

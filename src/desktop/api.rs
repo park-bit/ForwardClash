@@ -1,0 +1,185 @@
+//! Background client for the desktop window.
+//!
+//! Every request runs on one worker thread so the UI thread never blocks. The
+//! window pulls finished results each frame and repaints once when new data
+//! lands.
+
+use std::collections::VecDeque;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::client;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Devices,
+    Overview,
+    Clip,
+    ClipHistory,
+    Files,
+    Threads,
+    Thread,
+    Doctor,
+}
+
+enum Job {
+    Get {
+        slot: Slot,
+        path: String,
+    },
+    Post {
+        slot: Slot,
+        path: String,
+        body: Value,
+    },
+}
+
+pub struct Data {
+    pub devices: Value,
+    pub overview: Value,
+    pub clip: Value,
+    pub clip_history: Value,
+    pub files: Value,
+    pub threads: Value,
+    pub thread: Value,
+    pub doctor: Value,
+    pub loaded: bool,
+}
+
+impl Default for Data {
+    fn default() -> Self {
+        Self {
+            devices: Value::Null,
+            overview: Value::Null,
+            clip: Value::Null,
+            clip_history: Value::Null,
+            files: Value::Null,
+            threads: Value::Null,
+            thread: Value::Null,
+            doctor: Value::Null,
+            loaded: false,
+        }
+    }
+}
+
+impl Data {
+    fn apply(&mut self, slot: Slot, value: Value) {
+        match slot {
+            Slot::Devices => self.devices = value,
+            Slot::Overview => self.overview = value,
+            Slot::Clip => self.clip = value,
+            Slot::ClipHistory => self.clip_history = value,
+            Slot::Files => self.files = value,
+            Slot::Threads => {
+                self.threads = value;
+                self.loaded = true;
+            }
+            Slot::Thread => self.thread = value,
+            Slot::Doctor => self.doctor = value,
+        }
+    }
+}
+
+pub struct Api {
+    tx: Sender<Job>,
+    rx: Receiver<(Slot, Result<Value, String>)>,
+    pub data: Data,
+    pub errors: VecDeque<String>,
+    pub toast: Option<(String, Instant)>,
+    inflight: usize,
+}
+
+impl Api {
+    pub fn new(port: u16, token: String) -> Self {
+        let (job_tx, job_rx) = channel::<Job>();
+        let (done_tx, done_rx) = channel::<(Slot, Result<Value, String>)>();
+        std::thread::Builder::new()
+            .name("desktop-api".into())
+            .spawn(move || {
+                for job in job_rx {
+                    let done = match job {
+                        Job::Get { slot, path } => (slot, client::get(port, &token, &path)),
+                        Job::Post { slot, path, body } => {
+                            (slot, client::post(port, &token, &path, &body))
+                        }
+                    };
+                    if done_tx.send(done).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok();
+        Self {
+            tx: job_tx,
+            rx: done_rx,
+            data: Data::default(),
+            errors: VecDeque::new(),
+            toast: None,
+            inflight: 0,
+        }
+    }
+
+    pub fn get(&mut self, slot: Slot, path: &str) {
+        self.inflight += 1;
+        if self
+            .tx
+            .send(Job::Get {
+                slot,
+                path: path.to_string(),
+            })
+            .is_err()
+        {
+            self.inflight = self.inflight.saturating_sub(1);
+        }
+    }
+
+    pub fn post(&mut self, slot: Slot, path: &str, body: Value) {
+        self.inflight += 1;
+        if self
+            .tx
+            .send(Job::Post {
+                slot,
+                path: path.to_string(),
+                body,
+            })
+            .is_err()
+        {
+            self.inflight = self.inflight.saturating_sub(1);
+        }
+    }
+
+    /// Returns true when at least one result arrived, so the caller repaints.
+    pub fn pump(&mut self) -> bool {
+        let mut painted = false;
+        while let Ok((slot, result)) = self.rx.try_recv() {
+            self.inflight = self.inflight.saturating_sub(1);
+            match result {
+                Ok(value) => {
+                    self.data.apply(slot, value);
+                    painted = true;
+                }
+                Err(err) => {
+                    if self.errors.len() >= 4 {
+                        self.errors.pop_front();
+                    }
+                    self.errors.push_back(err);
+                    painted = true;
+                }
+            }
+        }
+        painted
+    }
+
+    pub fn notify(&mut self, message: impl Into<String>) {
+        self.toast = Some((message.into(), Instant::now()));
+    }
+
+    pub fn toast_text(&self) -> Option<&str> {
+        match &self.toast {
+            Some((text, at)) if at.elapsed() < Duration::from_secs(4) => Some(text.as_str()),
+            _ => None,
+        }
+    }
+}

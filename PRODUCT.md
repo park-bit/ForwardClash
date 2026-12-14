@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+native desktop (Windows), web companion for phones
 
 ## Users
 
@@ -20,9 +20,9 @@ Unlike cloud messengers or multi-account sync tools, ForwardClash runs as a sing
 
 ## Operating Context
 
-- PC server and dark rounded-square system tray panel (`ForwardClash.exe`, auto-start on Windows enabled by default), serving the web companion UI (`src/ui/index.html`, `src/ui/app.css`, `src/ui/app.js`) over local HTTP (TCP `8765`, UDP discovery `8766`).
-- Browser companion used on both desktop (`http://127.0.0.1:8765`, loopback auto-pair) and phone (`http://<lan-ip>:8765`, zero-hash request/approve pairing), plus optional Android companion app (`ForwardClashSync.apk`) with Quick Settings tiles (`Screen mirror`, `Send files`, `Send clipboard`) and Android **Send to PC** share target.
-- Desktop mirroring relies on `adb` and `scrcpy` on `PATH`.
+- PC server with a native desktop window (`src/desktop/`, egui through eframe, Windows Acrylic backdrop) and a Windows tray icon (`src/tray.rs`, auto-start enabled by default). The window talks to the server over local HTTP (TCP `8765`, UDP discovery `8766`).
+- Phone companion: the same server serves `src/ui/` at `http://<lan-ip>:8765` for phones, plus the optional `ForwardClashSync.apk` with Quick Settings tiles (`Screen mirror`, `Send files`, `Send clipboard`) and the Android **Send to PC** share target. Set `FORWARDCLASH_WEB` to open the browser companion on the PC instead of the native window.
+- Desktop mirroring relies on the bundled `adb` and `scrcpy` in `third_party/`.
 
 ## Capabilities and Constraints
 
