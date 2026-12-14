@@ -272,6 +272,60 @@ pub fn icon_button(ui: &mut Ui, icon_kind: Icon, label: &str, active: bool) -> e
     response
 }
 
+/// One selectable list row. The text is painted rather than laid out as labels
+/// so the whole row is a single clickable widget.
+pub fn row(ui: &mut Ui, title: &str, subtitle: &str, active: bool) -> egui::Response {
+    let height = if subtitle.is_empty() { 34.0 } else { 44.0 };
+    let size = Vec2::new(ui.available_width(), height);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hovered = response.hovered();
+    let fill = if active {
+        ACCENT_DIM
+    } else if hovered {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+    } else {
+        SURFACE_SOFT
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(RADIUS_SMALL), fill);
+    if active || hovered {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(RADIUS_SMALL),
+            Stroke::new(1.0_f32, ACCENT_SOFT),
+            StrokeKind::Inside,
+        );
+    }
+    let left = rect.left() + 12.0;
+    if subtitle.is_empty() {
+        painter.text(
+            Pos2::new(left, rect.center().y),
+            Align2::LEFT_CENTER,
+            title,
+            body(12.5),
+            if active { TEXT } else { TEXT_DIM },
+        );
+    } else {
+        painter.text(
+            Pos2::new(left, rect.top() + 7.0),
+            Align2::LEFT_TOP,
+            title,
+            body(12.5),
+            TEXT,
+        );
+        painter.text(
+            Pos2::new(left, rect.top() + 24.0),
+            Align2::LEFT_TOP,
+            subtitle,
+            body(11.0),
+            TEXT_MUTED,
+        );
+    }
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, title));
+    response
+}
+
 pub fn pill_button(ui: &mut Ui, text: &str, kind: PillKind) -> egui::Response {
     let font = body(12.5);
     let galley = ui

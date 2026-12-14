@@ -92,6 +92,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
             let mut connect: Option<String> = None;
             let mut ring = false;
             let mut mirror = false;
+            let mut use_device: Option<String> = None;
             for device in list {
                 let id = as_str(device, "id").to_string();
                 let name = as_str(device, "name");
@@ -99,62 +100,50 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 let transport = as_str(device, "transport");
                 let battery = device["battery"].as_i64();
                 let selected = app.active_device == id;
-                let response = ui
-                    .allocate_ui(Vec2::new(ui.available_width(), 46.0), |ui| {
-                        egui::Frame::new()
-                            .fill(if selected { ACCENT_DIM } else { SURFACE_SOFT })
-                            .corner_radius(CornerRadius::same(RADIUS_SMALL))
-                            .inner_margin(egui::Margin::symmetric(12, 8))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        text(ui, name, 13.0, TEXT);
-                                        ui.horizontal(|ui| {
-                                            chip(
-                                                ui,
-                                                if paired { "connected" } else { transport },
-                                                if paired { ACCENT } else { TEXT_MUTED },
-                                                true,
-                                            );
-                                            if let Some(bat) = battery {
-                                                chip(ui, &format!("{bat}%"), TEXT_DIM, false);
-                                            }
-                                        });
+                ui.allocate_ui(Vec2::new(ui.available_width(), 46.0), |ui| {
+                    egui::Frame::new()
+                        .fill(if selected { ACCENT_DIM } else { SURFACE_SOFT })
+                        .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    text(ui, name, 13.0, TEXT);
+                                    ui.horizontal(|ui| {
+                                        chip(
+                                            ui,
+                                            if paired { "connected" } else { transport },
+                                            if paired { ACCENT } else { TEXT_MUTED },
+                                            true,
+                                        );
+                                        if let Some(bat) = battery {
+                                            chip(ui, &format!("{bat}%"), TEXT_DIM, false);
+                                        }
                                     });
-                                    ui.with_layout(
-                                        Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if paired {
-                                                if pill_button(ui, "Mirror", PillKind::Primary)
-                                                    .clicked()
-                                                {
-                                                    mirror = true;
-                                                }
-                                            } else if pill_button(ui, "Connect", PillKind::Primary)
-                                                .clicked()
-                                            {
-                                                connect = Some(id.clone());
-                                            }
-                                            if pill_button(ui, "Ring", PillKind::Ghost).clicked() {
-                                                ring = true;
-                                            }
-                                        },
-                                    );
+                                });
+                                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if paired {
+                                        if pill_button(ui, "Mirror", PillKind::Primary).clicked() {
+                                            mirror = true;
+                                            use_device = Some(id.clone());
+                                        }
+                                    } else if pill_button(ui, "Connect", PillKind::Primary)
+                                        .clicked()
+                                    {
+                                        connect = Some(id.clone());
+                                    }
+                                    if pill_button(ui, "Ring", PillKind::Ghost).clicked() {
+                                        ring = true;
+                                        use_device = Some(id.clone());
+                                    }
                                 });
                             });
-                    })
-                    .response;
-                if ui
-                    .interact(
-                        response.rect,
-                        ui.id().with(("device", id.as_str())),
-                        Sense::click(),
-                    )
-                    .clicked()
-                {
-                    app.active_device = id.clone();
-                }
+                        });
+                });
                 ui.add_space(6.0);
+            }
+            if let Some(id) = use_device {
+                app.active_device = id;
             }
             if let Some(id) = connect {
                 app.active_device = id.clone();
@@ -561,30 +550,8 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
                         }
                     };
                     let snippet = as_str(thread, "snippet");
-                    let active = selected == id;
-                    let response = ui
-                        .allocate_ui(Vec2::new(ui.available_width(), 44.0), |ui| {
-                            egui::Frame::new()
-                                .fill(if active { ACCENT_DIM } else { SURFACE_SOFT })
-                                .corner_radius(CornerRadius::same(RADIUS_SMALL))
-                                .inner_margin(egui::Margin::symmetric(12, 6))
-                                .show(ui, |ui| {
-                                    ui.vertical(|ui| {
-                                        text(ui, &name, 12.5, TEXT);
-                                        let preview: String = snippet.chars().take(44).collect();
-                                        text(ui, &preview, 11.0, TEXT_MUTED);
-                                    });
-                                });
-                        })
-                        .response;
-                    if ui
-                        .interact(
-                            response.rect,
-                            ui.id().with(("thread", id.as_str())),
-                            Sense::click(),
-                        )
-                        .clicked()
-                    {
+                    let preview: String = snippet.chars().take(44).collect();
+                    if row(ui, &name, &preview, selected == id).clicked() {
                         pick = Some((id.clone(), device.clone(), name.clone()));
                     }
                     ui.add_space(4.0);
