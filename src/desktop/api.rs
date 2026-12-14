@@ -1,13 +1,12 @@
 //! Background client for the desktop window.
 //!
-//! Every request runs on one worker thread so the UI thread never blocks. The
-//! window pulls finished results each frame and repaints once when new data
-//! lands.
+//! Thumbnail fetching and decoding run separately from control requests.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use eframe::egui::ColorImage;
 use serde_json::Value;
 
 use crate::client;
@@ -36,16 +35,12 @@ enum Job {
         body: Value,
         refresh: Vec<(Slot, String)>,
     },
-    Bytes {
-        key: String,
-        path: String,
-    },
 }
 
 enum Out {
     Read(Slot, String, Result<Value, String>),
     Json(Slot, Result<Value, String>),
-    Bytes(String, Result<Vec<u8>, String>),
+    Thumbnail(String, Result<ColorImage, String>),
 }
 
 pub struct Data {
@@ -58,8 +53,7 @@ pub struct Data {
     pub thread: Value,
     pub doctor: Value,
     pub photos: Value,
-    /// Raw thumbnails keyed by photo id. Decoded once by the photo panel.
-    pub thumbs: HashMap<String, Vec<u8>>,
+    pub thumbs: HashMap<String, Result<ColorImage, String>>,
     pub loaded: bool,
 }
 
@@ -102,6 +96,7 @@ impl Data {
 
 pub struct Api {
     tx: Sender<Job>,
+    thumbnails: Sender<String>,
     rx: Receiver<Out>,
     pub data: Data,
     pub errors: VecDeque<String>,
@@ -113,6 +108,29 @@ impl Api {
     pub fn new(port: u16, token: String) -> Self {
         let (job_tx, job_rx) = channel::<Job>();
         let (done_tx, done_rx) = channel::<Out>();
+        let (thumbnails, thumbnail_jobs) = channel::<String>();
+        let images = done_tx.clone();
+        let image_token = token.clone();
+        std::thread::Builder::new()
+            .name("desktop-thumbnails".into())
+            .spawn(move || {
+                for path in thumbnail_jobs {
+                    let result = client::get_bytes(port, &image_token, &path).and_then(|bytes| {
+                        let image =
+                            image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+                                .map_err(|err| err.to_string())?
+                                .into_rgba8();
+                        Ok(ColorImage::from_rgba_unmultiplied(
+                            [image.width() as usize, image.height() as usize],
+                            image.as_raw(),
+                        ))
+                    });
+                    if images.send(Out::Thumbnail(path, result)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok();
         std::thread::Builder::new()
             .name("desktop-api".into())
             .spawn(move || {
@@ -147,18 +165,13 @@ impl Api {
                                 }
                             }
                         },
-                        Job::Bytes { key, path } => {
-                            let done = Out::Bytes(key, client::get_bytes(port, &token, &path));
-                            if done_tx.send(done).is_err() {
-                                break;
-                            }
-                        }
                     }
                 }
             })
             .ok();
         Self {
             tx: job_tx,
+            thumbnails,
             rx: done_rx,
             data: Data::default(),
             errors: VecDeque::new(),
@@ -188,11 +201,12 @@ impl Api {
         }
     }
 
-    pub fn get_bytes(&mut self, key: &str, path: &str) {
-        let _ = self.tx.send(Job::Bytes {
-            key: key.into(),
-            path: path.into(),
-        });
+    pub fn request_thumbnail(&mut self, path: &str) {
+        if self.thumbnails.send(path.into()).is_err() {
+            self.data
+                .thumbs
+                .insert(path.into(), Err("Thumbnail worker stopped".into()));
+        }
     }
 
     pub fn post(&mut self, slot: Slot, path: &str, body: Value) {
@@ -223,11 +237,10 @@ impl Api {
                     result.map(|value| self.data.apply(slot, value))
                 }
                 Out::Json(slot, result) => result.map(|value| self.data.apply(slot, value)),
-                Out::Bytes(key, Ok(bytes)) => {
-                    self.data.thumbs.insert(key, bytes);
+                Out::Thumbnail(key, result) => {
+                    self.data.thumbs.insert(key, result);
                     Ok(())
                 }
-                Out::Bytes(_, Err(err)) => Err(err),
             };
             if let Err(err) = result {
                 if self.errors.len() >= 4 {

@@ -195,6 +195,11 @@ fn authorised(app: &App, req: &Request) -> bool {
 
 fn processes(app: &App) -> Reply {
     let mut sys = lock(&app.system);
+    if sys.cpus().is_empty() {
+        // CPU percentages need two samples. Only the first process-list request waits.
+        sys.refresh_cpu_usage();
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    }
     sys.refresh_cpu_usage();
     sys.refresh_memory();
     sys.refresh_processes_specifics(
@@ -552,13 +557,6 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && !is_local_ip(s));
-    let mut system = sysinfo::System::new();
-    system.refresh_cpu_usage();
-    system.refresh_memory();
-    // CPU usage is the delta between two samples. Take the second one now so
-    // the first phone poll does not report a bogus 100%.
-    std::thread::sleep(Duration::from_millis(250));
-    system.refresh_cpu_usage();
     let ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
     let devices = devices::DeviceHub::default();
     devices.seed_known_ip(saved_ip.as_deref());
@@ -569,7 +567,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         lan_ip: ip.clone(),
         port,
         clipboard: Mutex::new(arboard::Clipboard::new().ok()),
-        system: Mutex::new(system),
+        system: Mutex::new(sysinfo::System::new()),
         inbox: base.join("received"),
         outbox: base.join("send"),
         data_dir,

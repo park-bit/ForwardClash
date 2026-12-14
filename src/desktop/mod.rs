@@ -186,31 +186,22 @@ impl Desktop {
         if self.photo_tex.contains_key(id) || self.photo_failed.contains(id) {
             return;
         }
-        let Some(bytes) = self.api.data.thumbs.get(id) else {
+        let Some(decoded) = self.api.data.thumbs.remove(id) else {
             if !self.photo_req.contains(id) {
                 self.photo_req.insert(id.to_string());
-                self.api.get_bytes(id, id);
+                self.api.request_thumbnail(id);
             }
             return;
         };
-        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
-            .ok()
-            .map(|img| {
-                let rgba = img.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                (size, rgba.into_raw())
-            });
         match decoded {
-            Some((size, pixels)) => {
-                let color = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+            Ok(color) => {
                 let texture =
                     ctx.load_texture(format!("photo-{id}"), color, egui::TextureOptions::LINEAR);
                 self.photo_tex.insert(id.to_string(), texture);
             }
-            None => {
+            Err(_) => {
                 // One bad thumbnail should not stall the grid.
                 self.photo_failed.insert(id.to_string());
-                self.api.data.thumbs.remove(id);
             }
         }
     }

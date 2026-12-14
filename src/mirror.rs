@@ -571,30 +571,42 @@ fn resolve_target(
     }
 
     let devices = parse_adb_devices(&run_adb(adb, &["devices"])?);
-    if let Some(usb) = devices.iter().find(|s| !s.contains(':')).cloned() {
+    if let Some(net) = devices.iter().find(|s| matches_ip(s, preferred_ip)) {
+        return Ok(net.clone());
+    }
+    let usb = devices.iter().filter(|s| !s.contains(':')).find(|serial| {
+        preferred_ip.is_none_or(|ip| {
+            run_adb(adb, &["-s", serial, "shell", "ip", "route"])
+                .ok()
+                .and_then(|routes| parse_wlan_ip(&routes))
+                .as_deref()
+                == Some(ip)
+        })
+    });
+    if let Some(usb) = usb {
         // Enable tcpip 5555 while USB is attached so wireless mirroring works after unplugging.
         if !devices.iter().any(|s| s.ends_with(":5555")) {
-            let _ = run_adb(adb, &["-s", &usb, "tcpip", "5555"]);
+            let _ = run_adb(adb, &["-s", usb, "tcpip", "5555"]);
             std::thread::sleep(Duration::from_millis(1500));
             if let Some(ip) = preferred_ip {
-                let _ = run_adb(adb, &["connect", &format!("{ip}:5555")]);
+                let endpoint = format!("{ip}:5555");
+                if run_adb(adb, &["connect", &endpoint]).is_ok_and(|s| s.contains("connected to")) {
+                    return Ok(endpoint);
+                }
             }
         }
-        return Ok(usb);
+        return Ok(usb.clone());
     }
-    if let Some(net) = devices
-        .iter()
-        .find(|s| matches_ip(s, preferred_ip))
-        .cloned()
-    {
-        return Ok(net);
-    }
-    if let Some(any) = devices.into_iter().next() {
-        return Ok(any);
+    if preferred_ip.is_none() {
+        if let Some(any) = devices.into_iter().next() {
+            return Ok(any);
+        }
     }
 
     let mut mdns = parse_mdns_targets(&run_adb(adb, &["mdns", "services"])?);
-    mdns.sort_by_key(|t| usize::from(!matches_ip(t, preferred_ip)));
+    if preferred_ip.is_some() {
+        mdns.retain(|target| matches_ip(target, preferred_ip));
+    }
     for target in mdns {
         if let Ok(out) = run_adb(adb, &["connect", &target]) {
             if out.contains("connected to") {
@@ -714,17 +726,6 @@ fn pick_target_ip(app: &App, body: &Value, remote_ip: Option<&str>) -> Option<St
     if let Some(explicit) = body["ip"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         return Some(explicit.to_string());
     }
-    let dev_id = body["deviceId"].as_str().map(str::trim).unwrap_or("");
-    if !dev_id.is_empty() {
-        if let Some(found) = crate::devices::snapshot(app)
-            .into_iter()
-            .find(|d| d.id == dev_id || d.device_id.as_deref() == Some(dev_id))
-        {
-            if let Some(ip) = found.ip {
-                return Some(ip);
-            }
-        }
-    }
     if let Some(ip) = remote_ip.filter(|s| *s != "127.0.0.1" && *s != "::1") {
         return Some(ip.to_string());
     }
@@ -754,11 +755,27 @@ pub fn start(app: &App, req: &mut Request) -> Reply {
     let connect_port = port(&body["port"]);
     let pair_port = port(&body["pairPort"]);
     let code = body["code"].as_str().unwrap_or("").trim();
-    let ip = pick_target_ip(app, &body, remote.as_deref());
-
-    let serial = match resolve_target(&adb, ip.as_deref(), connect_port, pair_port, code) {
-        Ok(s) => s,
-        Err(msg) => return fail(500, &msg),
+    let requested = body["deviceId"].as_str().unwrap_or("");
+    let explicit_ip = body["ip"].as_str().unwrap_or("").trim();
+    let (ip, usb) = if !requested.is_empty() && requested != "*" && explicit_ip.is_empty() {
+        let Some(device) = crate::devices::snapshot(app).into_iter().find(|device| {
+            device.id == requested || device.device_id.as_deref() == Some(requested)
+        }) else {
+            return fail(404, "selected phone is unavailable");
+        };
+        if device.ip.is_none() && device.usb_serial.is_none() {
+            return fail(409, "selected phone has no mirror connection");
+        }
+        (device.ip, device.usb_serial)
+    } else {
+        (pick_target_ip(app, &body, remote.as_deref()), None)
+    };
+    let serial = match (ip.as_deref(), usb) {
+        (None, Some(serial)) => serial,
+        (target, _) => match resolve_target(&adb, target, connect_port, pair_port, code) {
+            Ok(serial) => serial,
+            Err(msg) => return fail(500, &msg),
+        },
     };
     if let Some(ref resolved_ip) = ip {
         app.remember_phone_ip(resolved_ip);
