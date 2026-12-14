@@ -1,4 +1,4 @@
-//! Native desktop window.
+﻿//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -137,6 +137,7 @@ struct Desktop {
     active_device: String,
     photo_tex: HashMap<String, egui::TextureHandle>,
     photo_req: HashSet<String>,
+    photo_failed: HashSet<String>,
     photos_loaded: bool,
     thread_id: String,
     thread_device: String,
@@ -160,6 +161,7 @@ impl Desktop {
             active_device: String::new(),
             photo_tex: HashMap::new(),
             photo_req: HashSet::new(),
+            photo_failed: HashSet::new(),
             photos_loaded: false,
             thread_id: String::new(),
             thread_device: String::new(),
@@ -170,18 +172,21 @@ impl Desktop {
     fn refresh_photos(&mut self) {
         self.photos_loaded = true;
         self.photo_req.clear();
+        self.photo_failed.clear();
         let device = self.active_device.clone();
         self.api
             .get(Slot::Photos, &panels::photos_path(&device, 24));
     }
 
     fn ensure_photo(&mut self, ctx: &egui::Context, id: &str) {
-        if self.photo_tex.contains_key(id) || self.photo_req.contains(id) {
+        if self.photo_tex.contains_key(id) || self.photo_failed.contains(id) {
             return;
         }
         let Some(bytes) = self.api.data.thumbs.get(id) else {
-            self.photo_req.insert(id.to_string());
-            self.api.get_bytes(id, &panels::thumb_path(id));
+            if !self.photo_req.contains(id) {
+                self.photo_req.insert(id.to_string());
+                self.api.get_bytes(id, &panels::thumb_path(id));
+            }
             return;
         };
         let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
@@ -199,9 +204,9 @@ impl Desktop {
                 self.photo_tex.insert(id.to_string(), texture);
             }
             None => {
-                // Keep it out of the retry loop; one bad thumbnail should not
-                // stall the grid.
-                self.photo_req.insert(id.to_string());
+                // One bad thumbnail should not stall the grid.
+                self.photo_failed.insert(id.to_string());
+                self.api.data.thumbs.remove(id);
             }
         }
     }
