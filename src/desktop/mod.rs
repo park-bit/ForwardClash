@@ -1,4 +1,4 @@
-//! Native desktop window.
+﻿//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -142,6 +142,7 @@ struct Desktop {
     thread_device: String,
     drag_depth: usize,
     fixed_scale: bool,
+    sized: bool,
 }
 
 impl Desktop {
@@ -166,6 +167,7 @@ impl Desktop {
             thread_device: String::new(),
             drag_depth: 0,
             fixed_scale: false,
+            sized: false,
         }
     }
 
@@ -380,11 +382,14 @@ impl eframe::App for Desktop {
             if ppp > 1.01 {
                 // The toolkit reports the window size in device pixels while
                 // also rendering at the monitor scale, which draws the layout
-                // wider than the window. Normalise the scale once, then resize
-                // the window to the layout it was designed for.
+                // wider than the window. Normalise the scale once; the size is
+                // corrected on the next frame when the scale has settled.
                 ctx.set_zoom_factor(1.0 / ppp);
+            }
+        } else if !self.sized {
+            self.sized = true;
+            if ctx.pixels_per_point() <= 1.01 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(1180.0, 780.0)));
-                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(940.0, 640.0)));
             }
         }
         if self.api.pump() {
