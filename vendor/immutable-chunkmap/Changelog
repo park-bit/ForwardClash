@@ -1,0 +1,331 @@
+2.1.8
+
+* with `pool`, the deferred-drop queue could cause use-after-free in
+  safe Rust when a map borrowing shorter-lived data was dropped past
+  depth 256 (for example inside another value's `Drop` or a suspended
+  `async` future), and broke Rust's synchronous drop-order guarantees
+  (affecting `RefCell` guards, mutex guards, and field drop order).
+  Deeply nested drops under `pool` now grow the stack synchronously via
+  `stacker::maybe_grow` (also covering nodes held by `WeakMapRef` /
+  `WeakSetRef`), preserving exact lifetimes and drop order while
+  keeping the default and `serde` builds `no_std`
+
+* with `pool`, `ChunkInner` lacked `#[repr(C)]` despite implementing
+  `IsoPoolable`, so two `(K, V)` instantiations sharing a pool were not
+  guaranteed to lay out `keys` and `vals` in the same order.
+  `ChunkInner` is now `#[repr(C)]`, and `Chunk` and `Node` are
+  `#[repr(transparent)]`
+
+* `insert`, `insert_cow`, `update`, `update_cow`, `remove`,
+  `remove_cow` and `union` could panic on a non-total `Ord`: inserting
+  into a full chunk at index `SIZE` overflowed its `ArrayVec`, and
+  `Tree::compact` reinserted overflow elements through `insert_many`
+  (running `Vec::sort_by`). `Chunk::update` and `Chunk::update_mut` now
+  treat `i == SIZE` directly as overflow, and `Tree::compact` reinserts
+  its already-sorted overflow slice with `insert_chunk` and bounds
+  `to_add` with `.take(n)` to avoid cloning overflow elements twice
+
+* `WeakSetRefS`, `WeakSetRefM` and `WeakSetRefL` used stale hardcoded
+  sizes (`32`, `128`, `512`) instead of `DEFAULT_SIZE / 2`,
+  `DEFAULT_SIZE` and `DEFAULT_SIZE * 2`, so they did not match
+  `SetS::downgrade`, `SetM::downgrade` and `SetL::downgrade`. They now
+  match `Set{S,M,L}` and `WeakMapRef{S,M,L}`
+
+* `update_cow` and `remove_cow` could leave an empty-chunk node or
+  stale `height_and_size` behind if a `Clone` or `Ord` panic was caught
+  mid-operation. `remove_cow` now concatenates subtrees before emptying
+  a single-element chunk, `update_cow` clears the node before
+  concatenating, and unchanged ancestor nodes along COW paths update
+  `height_and_size` directly without cloning `min_key`/`max_key`
+
+* `Map::remove`, `Map::remove_cow`, `Set::remove`, `Set::remove_cow`,
+  `Index` and `IndexMut` now accept `Q: ?Sized + Ord` (so `&str` works
+  on `Map<String, V>` and `Set<String>`), and `Map::diff` and
+  `Set::diff` no longer require `Debug`
+
+2.1.7
+
+* `iter_mut_cow` and `range_mut_cow` broke Rust's aliasing rules when
+  `next` and `next_back` were both called on one iterator (#13). Each
+  end made its own mutable path down the tree, so a step from one end
+  invalidated what the other end held and had handed out. No element
+  was ever returned twice, but it was undefined behavior under both
+  Stacked Borrows and Tree Borrows. The two ends now share one borrow
+  of each chunk and stop where they meet. Walking from one end only
+  was not affected
+
+* `update` of a key that is not in the map, with an `f` that returns
+  `None`, dropped every entry above that key in the same chunk from
+  the map it returned: up to 511 entries of a 512-entry chunk, with
+  no error. `update_cow`, `update_many` and `remove` were not affected
+
+* `union`, `intersect` and `diff` passed the two values to `f` in an
+  order that depended on the shape of the two trees. `f` now always
+  gets the key, the value in `self`, then the value in `other`, as
+  documented. An `f` that treats its two values alike, and every set
+  operation, saw no difference. rayon's `from_par_iter` uses that
+  order to keep the later of two entries with one key, and now does
+
+* with `pool`, a tree node could be freed without dropping its chunk,
+  which leaked the chunk's keys and values: whenever a `WeakMapRef`
+  or `WeakSetRef` was alive when the last strong reference went away
+  or when a `_cow` method copied the map, and rarely when two threads
+  dropped the last two clones of a map at the same moment
+
+* with `pool`, a key or value that panicked in `drop` left the rest
+  of the map undropped: the subtrees under the node being dropped,
+  and the memory of that node and chunk. A key that panicked in
+  `clone` while a `_cow` method copied a shared node leaked a chunk.
+  Without `pool` the unwind dropped them, and now it does with it
+
+* with `pool`, a map whose key type is zero sized and a set, or a map
+  with zero sized values, of the same chunk size shared one pool of
+  tree nodes, though their nodes differ in size: the larger written
+  into the smaller ran past the end of its allocation. The cause was in
+  poolshark, which gave both one discriminant; `pool` now requires
+  poolshark 0.2.12, where a zero sized parameter has its own encoding
+
+* removals could leave the tree out of balance: a `remove_many` or
+  `update_many` that emptied most of a subtree, and a single removal
+  that let a sparse subtree compact into fewer levels. Lookups and
+  iteration stayed correct, but two sibling subtrees could differ in
+  height by 3 or 4 where the limit is 2, until later updates repaired
+  it. The rebalance now takes subtrees of any two heights
+
+* `insert_many`, `update_many` and `from_iter` keep the last of
+  several entries with one key, as inserting one by one and
+  `BTreeMap` do. They kept the first
+
+* a range's seek was linear in the size of the map, not logarithmic
+  as documented: `range(k..)` entered every node below `k` before it
+  yielded, and `range_mut_cow(k..)` copied each of them when the map
+  was shared. `m.range(k..).next()` on a map of a million u64 in
+  32-entry chunks took 120 us and now takes 130 ns
+
+* a range no longer compares each element with its bounds. It finds
+  the elements of a chunk that are in range once, when it reaches the
+  chunk. A bounded walk over String keys took 5 to 6 ns an element
+  and now takes under 3
+
+* `Iter` and `IterMut` are one walk. A full walk of a million u64 in
+  512-entry chunks took 1.8 ns an element and now takes 0.75
+
+* build for 32 bit targets from a checkout or a path dependency: a
+  size mask too large for a 32 bit usize was a hard error there.
+  Builds from crates.io were not affected
+
+2.1.6
+
+* `insert_many`, `update_many` and `from_iter` took their sorted input a
+  chunk at a time off the front of a `Vec`, which moved the rest of it
+  down at every chunk: a bulk build was quadratic in its input. They
+  take the chunks off an iterator now. 1.6M entries into a map of
+  32-entry chunks build in 42 ms where they took 7.8 s
+
+2.1.5
+
+* `NodeRef::strong_count`: how many owners a node has (maps whose root
+  it is, nodes it is a subtree of, handles), so a walk over values can
+  tell which nodes only it reaches
+
+2.1.4
+
+* expose the tree's structure for codecs that preserve sharing:
+  `Map::root`/`Set::root` give a `NodeRef` (identity, pairs, subtrees,
+  `keep`), `unsafe NodeHandle::create` rebuilds a node the caller
+  vouches for, `Map::from_root`/`Set::from_root` assemble the map
+
+2.1.3
+
+* when pool is on add support for droping deeply nested
+  maps in constant stack space
+
+2.1.2
+
+* fix unsoundness pooling tree nodes, now reenabled
+
+2.1.1
+
+* stop pooling tree nodes, because of notch analysis they can never meet the
+  safety requirements of IsoPoolable.
+
+2.1.0
+
+* add an optional feature "pool". If enabled memory allocation is greatly
+  reduced by reusing tree components instead of freeing them. The performance
+  improvement depends on key type and tree size but can be as high as %30 for
+  plain insert/remove on very large maps. Memory fragmentation will also be
+  greatly reduced, but this is much harder to measure.
+
+* pool is not compatible with no_std
+
+* fix a number of test bugs (actual bugs in the TEST code, not the tree) that
+  cropped up when running model checking for multiple days continuously
+
+2.0.6
+
+* merge #10, no_std support (alloc required)
+
+2.0.5
+
+* merge #8 hand coded packing of height/size to remove the dependency
+  on packed struct
+
+* fix a few bugs in the model checking COW tests
+
+2.0.4
+
+* remove redundant type parameter from iter_mut_cow
+
+2.0.3
+
+* implement iter_mut_cow, range_mut_cow, for copy on write iterators
+
+2.0.2
+
+* implement get_or_insert_cow and get_or_default_cow
+
+2.0.1
+
+* implement get_mut_cow to improve the ergonomics of using nested
+  maps with COW operations
+
+2.0.0
+
+* fix the range api to match the standard library. Sorry about the
+  previous two releases, it's actually quite a subtle api and I
+  consistently got it wrong. I also got semantic versioning wrong, and
+  I'm really sorry about that, I hope nothing broke annoyingly for
+  anyone (aside from for me :))
+
+1.1.1
+* fix ?Sized on range
+
+1.1.0
+* fix the arguments to range to have the correct borrow type
+
+1.0.5
+* add remove_many, a small wrapper around update_many
+* fix a bug in update_many where trying to remove elements that don't
+  exist in the map could cause a panic. Add a test for this case.
+
+1.0.4
+* add optional rayon support for map and set
+
+1.0.3
+* add optional serde support for map and set
+
+1.0.2
+* stop depending on serde by default
+
+1.0.1
+* replace vec chunks with arrayvec chunks to eliminate an indirection
+* implement tree compaction to keep inner chunks from getting too sparse
+
+1.0.0 "the cake is not a lie"
+* Add copy on write mutable operations. They are 10x faster than plain
+  insert/remove, and bring update performance within an 2-3x of
+  BTreeMap (with ArcStr keys).
+
+* Chunk size is now configurable with a const generic parameter. Three
+  different sizes are exposed as default type aliases.
+
+* bump dependencies, update readme, and refresh the benchmarks
+
+* feels like 1.0 to me!
+
+0.5.9
+* add weak references to maps and sets as well as methods to get the
+  strong and weak count of map/set references.
+
+0.5.8
+* further 20% performance improvement on batch update operations.
+
+0.5.7
+* improve performance of batch update operations on unsorted data by a
+large amount (7x on trees of size 10million and chunks of size 100k).
+0.5.6
+
+* packed the height and length together, which reduced the size of
+nodes by 1 word. That reduction gets us a 1-2% improvement in
+lookup times (more benefit for larger trees). Tree length is now
+limited to 2^56 elements instead of usize::MAX elements.
+
+* made the tests run faster by wrapping strings in Arcs, which is
+closer to how you'd use them in a real program anyway.
+
+0.5.5
+* small performance optimizations update operations
+
+0.5.4
+* Edition 2018
+
+0.5.3
+* implement Set::diff, and Map::diff, O(log(N) + M) where M is the
+number of intersecting chunks. Now all the fundamental set
+operations are implemented.
+* rename Map::merge to Map::union. Sorry for the tiny break in
+semantic versioning, but given it was just released I don't
+think it's a huge problem to change it now.
+
+0.5.2
+* implement Set::intersect, and Map::intersect, O(log(N) + M)
+where M is the number of intersecting chunks.
+
+0.5.1
+* implement Set::union, and Map::merge, O(log(N) + M) where M is the
+number of intersecting chunks and N is the size of the largest
+tree. Should always be as fast as update_many from the other map's
+iterator, a lot faster in the case of a small intersection.
+* remove my silly &mut F requirement for closure arguments to
+functions in the public interface. Sorry I'm still learning rust, I
+didn't know FnMut was also implemented by a &mut.
+
+0.5.0
+* implement map get_key, get_full
+* implement set update_many
+* fix some incorrect documentation
+* BREAKING change map and set update functions so they are able to
+work with borrowed forms of the key
+
+0.4.1
+* implement get in the set module
+* properly implement Ord, PartialOrd, Eq, PartialEq, Hash, and Debug
+
+0.4.0
+* add a set module
+* remove the rc and arc modules. There is no observable performance
+difference between rc and arc, so just use arc everywhere. This is
+especially relevant because all the practical applications of this
+library than I know about require using Arc.
+* BREAKING: fix return type of insert and remove to match BTreeMap
+
+0.3.2
+* fix a small performance regression in update_many caused by my last
+change
+
+0.3.1
+* fix a bug in update_many that could rarely cause a removed item not
+to be removed
+
+0.3.0(yanked)
+* BREAKING: change the name of insert_sorted to insert_many
+* add update, and update_many
+* insert 14% performance improvement
+* insert_many 42% performance improvement on unsorted data, now faster
+than insert on random data
+
+0.2.1
+* BREAKING: change signature of insert to match BTreeMap as closely as
+possible. Sorry I was new to rust when I first wrote this module :-(
+
+0.2.0
+* iteration runs in constant space
+* Implement collection range api
+* Implement DoubleEndedIterator
+* insert_sorted performance improved on degenerate cases
+* BREAKING: insert_sorted now takes IntoIterator instead of an explicit slice
+* BREAKING: change the name of length to len, like BTreeMap
+
+0.1.2
+* Initial public release

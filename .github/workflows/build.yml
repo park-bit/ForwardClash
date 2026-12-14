@@ -38,13 +38,13 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --all-targets --locked --offline -- -D warnings
 
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --offline
 
       - name: Build
-        run: cargo build --locked --release
+        run: cargo build --locked --offline --release
 
       - name: Verify bundled tools
         shell: pwsh
@@ -147,11 +147,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --offline
 
       - name: Build
         run: |
-          cargo build --locked --release
+          cargo build --locked --offline --release
           mkdir -p dist
           cp target/release/forwardclash dist/forwardclash
           tar -czf "dist/ForwardClash-${{ matrix.platform }}.tar.gz" -C dist forwardclash

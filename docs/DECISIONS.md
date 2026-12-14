@@ -43,17 +43,7 @@ Rejected:
 
 ## Dependencies
 
-The offline mirror is not committed. `cargo vendor` for the window stack lands at about 760 MB because the generated Windows bindings (two `windows` crates and the winapi GNU crates) dominate, and shipping that in git makes clones and pushes impractical. The build resolves from the crates.io index against the committed Cargo.lock instead. To build without a network, run `cargo vendor` and add:
-
-```toml
-[source.crates-io]
-replace-with = "vendored-sources"
-
-[source.vendored-sources]
-directory = "vendor"
-```
-
-The old `.cargo/config.toml` did exactly that. Bundled tools in `third_party/` are still checked by hash in the Windows job.
+Cargo reads locked crate sources from `vendor/` through `.cargo/config.toml`. The release jobs build offline. When updating dependencies, refresh the vendored sources and Cargo.lock together. Windows packaging verifies the bundled tools in `third_party/` by SHA256.
 
 ## Window behaviour
 

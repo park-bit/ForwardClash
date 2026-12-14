@@ -105,7 +105,7 @@ Requires stable Rust (MSVC toolchain on Windows) and the Android SDK for buildin
 
 ```powershell
 cargo test --locked --release
-cargo build --locked --release
+cargo build --locked --offline --release
 .\target\release\forwardclash.exe
 ```
 
