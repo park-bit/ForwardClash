@@ -20,10 +20,18 @@ slint::slint! {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let probe = Probe::new()?;
     probe.show()?;
-    probe
-        .window()
-        .with_winit_window(|w| window_vibrancy::apply_acrylic(w, Some((16, 24, 32, 150))))
-        .ok_or("missing window")??;
+    let weak = probe.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(16), move || {
+        if let Some(probe) = weak.upgrade() {
+            let result = probe.window().with_winit_window(|window| {
+                window_vibrancy::apply_acrylic(window, Some((16, 24, 32, 150)))
+            });
+            if !matches!(result, Some(Ok(()))) {
+                eprintln!("Could not apply backdrop: {result:?}");
+                let _ = slint::quit_event_loop();
+            }
+        }
+    });
     let timer = slint::Timer::default();
     if std::env::args().any(|a| a == "--animate") {
         let start = std::time::Instant::now();

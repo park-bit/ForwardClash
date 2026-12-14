@@ -12,7 +12,7 @@ Baseline: main at 1b99e87. Yes means an implementation exists. It does not certi
 | SMS, chat and contacts | Yes | Yes | Partial. PhoneBridge.java reads SMS and contacts. NotifyListenerService.java handles notification chats. Full MMS parity unverified. | Test with a consenting recipient. |
 | Calls and call audio | Yes | Yes for controls | Partial. PhoneBridge.java and src/hub.rs implement call controls. PC call audio unverified. | Verify voice path separately from dial controls. |
 | Clipboard and history | Device dependent | Yes | Yes. src/clip.rs, ClipState.java and SyncService.java. | Preserve exclusions, opt-in and history behavior. |
-| Photos and backup | Photos yes | Yes | Partial. PhoneBridge.java serves albums. SyncService.java uploads new media. src/files.rs checks a backup flag before copying to the backup folder. | Verify the flag from the actual uploader and restore behavior. |
+| Photos and backup | Photos yes | Yes | Partial. PhoneBridge.java serves albums. SyncService.java and Api.java flag new camera-roll uploads for backup. src/files.rs writes a dated copy when a backup folder is configured. | Verify with the companion and compare the saved bytes. |
 | Files, folders and resume | Yes for sharing | Yes | Partial. src/files.rs supports offsets and staging. SyncService.java downloads files. | Test interrupted transfers and nested paths. |
 | Continuous folder sync | Unknown | Yes | No. src/files.rs stages files. SyncService.java tracks completed downloads. | Add explicit folder pairs, conflict handling and delete policy. |
 | Phone storage browser | Device dependent | Yes | Yes. SyncService.java gates storage requests. PhoneBridge.java lists storage. | Keep phone opt-in. |

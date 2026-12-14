@@ -120,8 +120,9 @@ final class Api {
     }
 
     /** Streams a file of known length to the PC's received folder. */
-    static void postFile(Config cfg, String name, InputStream in, long length, String type) throws IOException {
-        HttpURLConnection conn = open(cfg, "/api/upload?name=" + Uri.encode(name), "POST");
+    static void postFile(Config cfg, String name, InputStream in, long length, String type, boolean backup) throws IOException {
+        String path = "/api/upload?name=" + Uri.encode(name) + (backup ? "&backup=1" : "");
+        HttpURLConnection conn = open(cfg, path, "POST");
         try {
             conn.setReadTimeout(60000);
             conn.setDoOutput(true);

@@ -307,7 +307,27 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
     }
 
     let dest = free_path(&target_dir, &name);
+    let prefs = app.state.prefs();
+    let backup = if query(url, "backup").as_deref() == Some("1")
+        && !prefs.photo_backup_dir.is_empty()
+    {
+        let month = Path::new(&prefs.photo_backup_dir).join(month_bucket(crate::state::now_unix()));
+        match copy_backup(&part, &month, &name) {
+            Ok(saved) => Some(saved),
+            Err(_) => {
+                if upload_id.is_empty() {
+                    let _ = fs::remove_file(&part);
+                }
+                return fail(500, "could not save to photo backup folder");
+            }
+        }
+    } else {
+        None
+    };
     if fs::rename(&part, &dest).is_err() {
+        if let Some(path) = backup {
+            let _ = fs::remove_file(path);
+        }
         let _ = fs::remove_file(&part);
         return fail(500, "could not save file");
     }
@@ -325,21 +345,30 @@ pub fn upload(app: &App, req: &mut Request, url: &str) -> Reply {
         &dest.to_string_lossy(),
     );
 
-    let prefs = app.state.prefs();
     if prefs.copy_received_files && size <= 25 * 1024 * 1024 {
         let _ = platform::write_file_drops(std::slice::from_ref(&dest));
     }
 
-    if query(url, "backup").as_deref() == Some("1") && !prefs.photo_backup_dir.is_empty() {
-        let backup_root = PathBuf::from(&prefs.photo_backup_dir);
-        let ym = month_bucket(crate::state::now_unix());
-        let ym_dir = backup_root.join(ym);
-        let _ = fs::create_dir_all(&ym_dir);
-        let backup_dest = free_path(&ym_dir, &saved_name);
-        let _ = fs::copy(&dest, backup_dest);
-    }
-
     ok_json(json!({ "saved": saved_name, "size": size }))
+}
+
+fn copy_backup(source: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let mut input = File::open(source)?;
+    loop {
+        let path = free_path(dir, name);
+        let mut output = match File::create_new(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all()) {
+            drop(output);
+            let _ = fs::remove_file(path);
+            return Err(e);
+        }
+        return Ok(path);
+    }
 }
 
 /// Receives uploaded Continuity Camera / Scanner photos into Pictures + inbox, copying PNG to PC clipboard if desired.
@@ -622,9 +651,25 @@ fn month_bucket(unix_secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{append_chunk, free_path, month_bucket, safe_name, safe_rel_path};
+    use super::{append_chunk, copy_backup, free_path, month_bucket, safe_name, safe_rel_path};
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn dated_backup_preserves_original_and_duplicate_names() {
+        let root = std::env::temp_dir().join(format!("fc-backup-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("upload.part");
+        fs::write(&source, b"first").unwrap();
+        let month = root.join("2026-12");
+        let first = copy_backup(&source, &month, "photo.jpg").unwrap();
+        fs::write(&source, b"second").unwrap();
+        let second = copy_backup(&source, &month, "photo.jpg").unwrap();
+        assert_eq!(fs::read(first).unwrap(), b"first");
+        assert_eq!(fs::read(second).unwrap(), b"second");
+        assert!(copy_backup(&source, &source, "photo.jpg").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn interrupted_chunk_can_resume_from_last_acknowledged_byte() {

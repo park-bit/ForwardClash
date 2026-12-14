@@ -5,6 +5,8 @@ mod doctor;
 mod files;
 mod hub;
 mod localsend;
+#[cfg(test)]
+mod loopback_tests;
 mod mirror;
 mod platform;
 mod state;

@@ -701,7 +701,7 @@ public class SyncService extends Service {
                 continue;
             }
             try {
-                if (uploadOne(uri)) {
+                if (uploadOne(uri, true)) {
                     cfg.addDoneMedia(id);
                     transferred++;
                     changed = true;
@@ -764,7 +764,7 @@ public class SyncService extends Service {
                 String name = resolveName(uri, getContentResolver().getType(uri));
                 lastName = name;
                 publish("Sending " + name + "...", true);
-                if (uploadOne(uri)) {
+                if (uploadOne(uri, false)) {
                     transferred++;
                     sent++;
                 }
@@ -809,7 +809,7 @@ public class SyncService extends Service {
         return name;
     }
 
-    private boolean uploadOne(Uri uri) throws Exception {
+    private boolean uploadOne(Uri uri, boolean backup) throws Exception {
         ContentResolver resolver = getContentResolver();
         String type = resolver.getType(uri);
         String name = resolveName(uri, type);
@@ -834,7 +834,7 @@ public class SyncService extends Service {
                 if (in == null) {
                     return false;
                 }
-                Api.postFile(cfg, name, in, size, mime);
+                Api.postFile(cfg, name, in, size, mime, backup);
             }
             return true;
         }
@@ -852,7 +852,7 @@ public class SyncService extends Service {
                 return false;
             }
             try (InputStream in = new FileInputStream(temp)) {
-                Api.postFile(cfg, name, in, tempLen, mime);
+                Api.postFile(cfg, name, in, tempLen, mime, backup);
             }
             return true;
         } finally {
