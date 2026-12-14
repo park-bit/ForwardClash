@@ -44,6 +44,17 @@ pub fn system_dpi_scale() -> f32 {
     }
 }
 
+/// Hides or shows the native window through the OS so the render loop keeps a
+/// valid surface. Hiding through the toolkit makes the event loop spin.
+pub fn set_window_visible(hwnd: isize, visible: bool) {
+    #[cfg(windows)]
+    imp::set_window_visible(hwnd, visible);
+    #[cfg(not(windows))]
+    {
+        let _ = (hwnd, visible);
+    }
+}
+
 /// Sends a Wake-on-LAN magic packet (UDP broadcast on port 9) to a MAC address.
 pub fn send_wol(mac: &str) -> Result<(), String> {
     let bytes = parse_mac(mac)?;
@@ -165,6 +176,21 @@ mod imp {
         }
     }
 
+    pub fn set_window_visible(hwnd: isize, visible: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        let h = hwnd as *mut c_void;
+        // SAFETY: the handle comes from eframe and stays valid for the window's
+        // lifetime. SW_HIDE = 0, SW_SHOW = 5.
+        unsafe {
+            ShowWindow(h, if visible { 5 } else { 0 });
+            if visible {
+                SetForegroundWindow(h);
+            }
+        }
+    }
+
     const INPUT_MOUSE: u32 = 0;
     const INPUT_KEYBOARD: u32 = 1;
 
@@ -266,6 +292,8 @@ mod imp {
     extern "system" {
         fn SetProcessDpiAwarenessContext(value: isize) -> i32;
         fn GetDpiForSystem() -> u32;
+        fn ShowWindow(h_wnd: *mut c_void, cmd: i32) -> i32;
+        fn SetForegroundWindow(h_wnd: *mut c_void) -> i32;
         fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
         fn LockWorkStation() -> i32;
         fn OpenClipboard(h_wnd_new_owner: *mut c_void) -> i32;

@@ -1,4 +1,4 @@
-//! Native desktop window.
+﻿//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -9,7 +9,7 @@ mod panels;
 mod theme;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -74,6 +74,7 @@ pub struct Meta {
 }
 
 static SHOW_REQUEST: AtomicBool = AtomicBool::new(false);
+static HWND: AtomicIsize = AtomicIsize::new(0);
 static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
 
 pub fn request_show() -> bool {
@@ -103,6 +104,7 @@ struct Desktop {
     thread_id: String,
     thread_device: String,
     hidden: bool,
+    pending_hide: bool,
     drag_depth: usize,
 }
 
@@ -126,7 +128,8 @@ impl Desktop {
             photos_loaded: false,
             thread_id: String::new(),
             thread_device: String::new(),
-            hidden: minimized,
+            hidden: false,
+            pending_hide: minimized,
             drag_depth: 0,
         }
     }
@@ -206,18 +209,23 @@ impl Desktop {
     }
 
     fn handle_window(&mut self, ctx: &egui::Context) {
+        if self.pending_hide {
+            self.pending_hide = false;
+            crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), false);
+            self.hidden = true;
+        }
         if SHOW_REQUEST.swap(false, Ordering::Relaxed) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), true);
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.hidden = false;
             self.poll(ctx, true);
         }
         if !self.hidden && ctx.input(|i| i.viewport().close_requested()) {
             // Closing hides to the tray. The tray menu quit item ends the app.
-            // Only act once: repeating the commands from a hidden window keeps
-            // the event loop awake.
+            // Hide through the OS, not the toolkit: a toolkit-hidden window
+            // leaves egui without a surface and the event loop spins.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), false);
             self.hidden = true;
         }
     }
@@ -464,13 +472,19 @@ pub fn run(app: &Arc<App>, url: &str, minimized: bool) -> Result<(), eframe::Err
             .with_min_inner_size([940.0 / scale, 640.0 / scale])
             .with_title("ForwardClash")
             .with_transparent(true)
-            .with_visible(!minimized),
+            .with_visible(true),
         ..Default::default()
     };
     eframe::run_native(
         "ForwardClash",
         options,
         Box::new(move |cc| {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = cc.window_handle() {
+                if let RawWindowHandle::Win32(win) = handle.as_raw() {
+                    HWND.store(win.hwnd.get(), Ordering::Relaxed);
+                }
+            }
             let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
             let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
             style(&cc.egui_ctx);
