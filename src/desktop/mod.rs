@@ -195,21 +195,30 @@ impl Desktop {
         if self.api.data.doctor.is_null() {
             self.api.get(Slot::Doctor, "/api/doctor");
         }
-        ctx.request_repaint_after(Duration::from_millis(500));
+        // Animate only while the window has focus. Background windows and the
+        // tray cost nothing.
+        let frame = if ctx.input(|i| i.focused) {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(800)
+        };
+        ctx.request_repaint_after(frame);
     }
 
     fn handle_window(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) {
-            // Closing hides to the tray. The tray menu quit item ends the app.
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.hidden = true;
-        }
         if SHOW_REQUEST.swap(false, Ordering::Relaxed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.hidden = false;
             self.poll(ctx, true);
+        }
+        if !self.hidden && ctx.input(|i| i.viewport().close_requested()) {
+            // Closing hides to the tray. The tray menu quit item ends the app.
+            // Only act once: repeating the commands from a hidden window keeps
+            // the event loop awake.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden = true;
         }
     }
 
@@ -283,23 +292,6 @@ impl Desktop {
                     RichText::new(self.page.subtitle())
                         .font(body(12.0))
                         .color(TEXT_MUTED),
-                );
-                let ctx = ui.ctx();
-                let screen = ctx.screen_rect().size();
-                let ppp = ctx.pixels_per_point();
-                let inner = ctx.input(|i| i.viewport().inner_rect);
-                let zoom = ctx.zoom_factor();
-                ui.label(
-                    RichText::new(format!(
-                        "screen {:.0}x{:.0} ppp {:.2} zoom {:.2} inner {:?}",
-                        screen.x,
-                        screen.y,
-                        ppp,
-                        zoom,
-                        inner.map(|r| r.size())
-                    ))
-                    .font(mono(10.0))
-                    .color(TEXT_MUTED),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -478,6 +470,10 @@ pub fn run(app: &Arc<App>, url: &str, minimized: bool) -> Result<(), eframe::Err
             let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
             let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
             style(&cc.egui_ctx);
+            // winit hands back the window size in device pixels while also
+            // reporting the monitor scale, which draws the layout larger than
+            // the window. Pin the layout to device pixels so every panel fits.
+            cc.egui_ctx.set_pixels_per_point(1.0);
             CONTEXT.set(cc.egui_ctx.clone()).ok();
             Ok(Box::new(Desktop::new(meta, minimized)))
         }),
