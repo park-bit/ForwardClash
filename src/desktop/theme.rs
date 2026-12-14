@@ -40,19 +40,14 @@ pub fn mono(size: f32) -> FontId {
 }
 
 /// Fills the whole window with the base colour plus the two ambient blobs.
-pub fn ambient(painter: &egui::Painter, rect: Rect, seconds: f32) {
+/// Static on purpose: an animated acrylic backdrop repaints the whole window
+/// every frame and costs a core on integrated graphics.
+pub fn ambient(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, 0.0, SCRIM);
     let w = rect.width().max(1.0);
     let h = rect.height().max(1.0);
-    let slow = seconds * 0.06;
-    let a = Pos2::new(
-        rect.left() + w * (0.30 + 0.10 * slow.sin()),
-        rect.top() + h * (0.18 + 0.06 * (slow * 0.7).cos()),
-    );
-    let b = Pos2::new(
-        rect.left() + w * (0.78 + 0.08 * (slow * 0.8 + 1.7).cos()),
-        rect.top() + h * (0.86 + 0.05 * (slow * 1.1).sin()),
-    );
+    let a = Pos2::new(rect.left() + w * 0.30, rect.top() + h * 0.18);
+    let b = Pos2::new(rect.left() + w * 0.78, rect.top() + h * 0.86);
     radial_blob(painter, a, w * 0.55, ACCENT, 26);
     radial_blob(painter, b, w * 0.45, INDIGO, 20);
 }

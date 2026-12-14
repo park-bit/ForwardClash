@@ -127,7 +127,6 @@ struct Desktop {
     meta: Meta,
     api: Api,
     page: Page,
-    seconds: f32,
     last_poll: Instant,
     last_slow_poll: Instant,
     clip_input: String,
@@ -151,7 +150,6 @@ impl Desktop {
             meta,
             api,
             page: Page::Home,
-            seconds: 0.0,
             last_poll: Instant::now() - Duration::from_secs(5),
             last_slow_poll: Instant::now() - Duration::from_secs(30),
             clip_input: String::new(),
@@ -236,14 +234,9 @@ impl Desktop {
         if self.api.data.doctor.is_null() {
             self.api.get(Slot::Doctor, "/api/doctor");
         }
-        // Animate only while the window has focus. Background windows cost
-        // little; the window is torn down entirely when closed to the tray.
-        let frame = if ctx.input(|i| i.focused) {
-            Duration::from_millis(16)
-        } else {
-            Duration::from_millis(800)
-        };
-        ctx.request_repaint_after(frame);
+        // A static backdrop means the window only repaints when something
+        // changes. Keep one slow tick for polls and toasts.
+        ctx.request_repaint_after(Duration::from_millis(1000));
     }
 
     fn handle_window(&mut self, ctx: &egui::Context) {
@@ -379,7 +372,6 @@ impl eframe::App for Desktop {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_window(ctx);
-        self.seconds += ctx.input(|i| i.stable_dt);
         if self.api.pump() {
             ctx.request_repaint();
         }
@@ -414,11 +406,7 @@ impl eframe::App for Desktop {
         self.drag_depth = ctx.input(|i| i.raw.hovered_files.len());
 
         let full = ctx.screen_rect();
-        ambient(
-            &ctx.layer_painter(egui::LayerId::background()),
-            full,
-            self.seconds,
-        );
+        ambient(&ctx.layer_painter(egui::LayerId::background()), full);
 
         egui::SidePanel::left("rail")
             .exact_width(196.0)
@@ -508,7 +496,6 @@ fn run_window(app: &Arc<App>, url: &str) -> bool {
                 }
             }
             let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
-            let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
             style(&cc.egui_ctx);
             *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(cc.egui_ctx.clone());
             started_inside.store(true, Ordering::Relaxed);
