@@ -82,6 +82,9 @@ pub fn request_show() -> bool {
         return false;
     };
     SHOW_REQUEST.store(true, Ordering::Relaxed);
+    // Show from the caller's thread so a sleeping render loop does not delay
+    // the window. The next frame focuses it and refreshes data.
+    crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), true);
     ctx.request_repaint();
     true
 }
@@ -372,6 +375,16 @@ impl eframe::App for Desktop {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_window(ctx);
+        if self.hidden {
+            // The window toolkit keeps issuing redraws for a hidden window, so
+            // the render loop would run wide open. A short sleep caps it at one
+            // cheap frame per second; the tray shows the window from its own
+            // thread, so this delay only affects the next repaint.
+            self.api.pump();
+            std::thread::sleep(Duration::from_millis(700));
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
         self.seconds += ctx.input(|i| i.stable_dt);
         if self.api.pump() {
             ctx.request_repaint();
