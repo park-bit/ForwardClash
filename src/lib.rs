@@ -645,15 +645,24 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     #[cfg(windows)]
     {
-        // The native window owns the main thread. When it cannot start, the
-        // browser companion still opens so the PC side keeps working.
+        // The native window owns the main thread and blocks here while the
+        // process lives. When it cannot start, the browser companion opens so
+        // the PC side keeps working.
         let force_browser = std::env::var("FORWARDCLASH_WEB").is_ok();
-        let started = !force_browser && desktop::open(&app, &url, minimized);
-        if !started && !minimized {
+        if !force_browser {
+            let started = desktop::run_main(&app, &url, minimized);
+            if !started && !minimized {
+                let open_url = local_url.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(120));
+                    tray::open_desktop_app(&open_url);
+                });
+            }
+        } else if !minimized {
             let open_url = local_url.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(120));
-                tray::open_desktop_app(&open_url);
+                let _ = platform::open_url(&open_url);
             });
         }
     }

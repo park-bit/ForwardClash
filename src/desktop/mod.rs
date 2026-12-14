@@ -75,49 +75,52 @@ pub struct Meta {
 
 static SHOW_REQUEST: AtomicBool = AtomicBool::new(false);
 static HWND: AtomicIsize = AtomicIsize::new(0);
-static OPENING: AtomicBool = AtomicBool::new(false);
+static WINDOW_RUNNING: AtomicBool = AtomicBool::new(false);
 static CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
-static LAUNCH: Mutex<Option<Launch>> = Mutex::new(None);
+static SHOW_TX: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
 
-struct Launch {
-    app: Arc<App>,
-    url: String,
+/// Brings the window forward. After close the window is gone, so a tray click
+/// wakes the main loop and builds a fresh one. The toolkit spins on an occluded
+/// window, so keeping a hidden window alive is not an option.
+pub fn request_show() -> bool {
+    if let Some(ctx) = CONTEXT.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        SHOW_REQUEST.store(true, Ordering::Relaxed);
+        crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), true);
+        ctx.request_repaint();
+        return true;
+    }
+    if WINDOW_RUNNING.load(Ordering::Relaxed) {
+        return true;
+    }
+    let tx = SHOW_TX.lock().unwrap_or_else(|e| e.into_inner());
+    match tx.as_ref() {
+        Some(tx) => {
+            let _ = tx.send(());
+            true
+        }
+        None => false,
+    }
 }
 
-/// Brings the window forward. When it has been closed to the tray, a fresh
-/// window is created: the toolkit spins on an occluded window, so the window is
-/// torn down on close instead of kept alive in the background.
-pub fn request_show() -> bool {
-    {
-        let ctx = CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ctx) = ctx.as_ref() {
-            SHOW_REQUEST.store(true, Ordering::Relaxed);
-            crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), true);
-            ctx.request_repaint();
+/// Runs the window on the calling thread and rebuilds it whenever the tray asks
+/// for it. Never returns while the process lives, unless the first window could
+/// not start at all.
+pub fn run_main(app: &Arc<App>, url: &str, minimized: bool) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    *SHOW_TX.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    let mut first = true;
+    loop {
+        if !(first && minimized) {
+            let ok = run_window(app, url);
+            if first && !ok {
+                return false;
+            }
+        }
+        first = false;
+        if rx.recv().is_err() {
             return true;
         }
     }
-    let (app, url) = {
-        let launch = LAUNCH.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(launch) = launch.as_ref() else {
-            return false;
-        };
-        (launch.app.clone(), launch.url.clone())
-    };
-    spawn_window(app, url);
-    true
-}
-
-/// Starts the window thread unless asked to begin in the tray.
-pub fn open(app: &Arc<App>, url: &str, minimized: bool) -> bool {
-    *LAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Launch {
-        app: app.clone(),
-        url: url.to_string(),
-    });
-    if minimized {
-        return true;
-    }
-    spawn_window(app.clone(), url.to_string())
 }
 
 struct Desktop {
@@ -465,66 +468,52 @@ impl eframe::App for Desktop {
     }
 }
 
-fn spawn_window(app: Arc<App>, url: String) -> bool {
-    if OPENING.swap(true, Ordering::SeqCst) {
-        return true;
-    }
-    let (tx, rx) = std::sync::mpsc::channel::<bool>();
-    let ok_tx = tx.clone();
-    let spawned = std::thread::Builder::new()
-        .name("desktop-window".into())
-        .spawn(move || {
-            let meta = Meta {
-                url: url.clone(),
-                token: app.token.clone(),
-                port: app.port,
-                inbox: app.inbox.to_string_lossy().into_owned(),
-                outbox: app.outbox.to_string_lossy().into_owned(),
-                data_dir: app.data_dir.to_string_lossy().into_owned(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-            };
-            let scale = crate::platform::system_dpi_scale();
-            let options = eframe::NativeOptions {
-                viewport: egui::ViewportBuilder::default()
-                    .with_inner_size([1180.0 / scale, 780.0 / scale])
-                    .with_min_inner_size([940.0 / scale, 640.0 / scale])
-                    .with_title("ForwardClash")
-                    .with_transparent(true)
-                    .with_visible(true),
-                ..Default::default()
-            };
-            let result = eframe::run_native(
-                "ForwardClash",
-                options,
-                Box::new(move |cc| {
-                    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-                    if let Ok(handle) = cc.window_handle() {
-                        if let RawWindowHandle::Win32(win) = handle.as_raw() {
-                            HWND.store(win.hwnd.get(), Ordering::Relaxed);
-                        }
-                    }
-                    let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
-                    let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
-                    style(&cc.egui_ctx);
-                    *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(cc.egui_ctx.clone());
-                    let _ = ok_tx.send(true);
-                    Ok(Box::new(Desktop::new(meta)))
-                }),
-            );
-            if result.is_err() {
-                let _ = tx.send(false);
+fn run_window(app: &Arc<App>, url: &str) -> bool {
+    WINDOW_RUNNING.store(true, Ordering::SeqCst);
+    let meta = Meta {
+        url: url.to_string(),
+        token: app.token.clone(),
+        port: app.port,
+        inbox: app.inbox.to_string_lossy().into_owned(),
+        outbox: app.outbox.to_string_lossy().into_owned(),
+        data_dir: app.data_dir.to_string_lossy().into_owned(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    };
+    let scale = crate::platform::system_dpi_scale();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1180.0 / scale, 780.0 / scale])
+            .with_min_inner_size([940.0 / scale, 640.0 / scale])
+            .with_title("ForwardClash")
+            .with_transparent(true)
+            .with_visible(true),
+        run_and_return: true,
+        ..Default::default()
+    };
+    let started = std::sync::Arc::new(AtomicBool::new(false));
+    let started_inside = started.clone();
+    let result = eframe::run_native(
+        "ForwardClash",
+        options,
+        Box::new(move |cc| {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = cc.window_handle() {
+                if let RawWindowHandle::Win32(win) = handle.as_raw() {
+                    HWND.store(win.hwnd.get(), Ordering::Relaxed);
+                }
             }
-            *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            HWND.store(0, Ordering::Relaxed);
-            OPENING.store(false, Ordering::SeqCst);
-        })
-        .is_ok();
-    if !spawned {
-        OPENING.store(false, Ordering::SeqCst);
-        return false;
-    }
-    // A slow first frame still counts as started; do not open a second UI.
-    rx.recv_timeout(Duration::from_secs(8)).unwrap_or(true)
+            let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
+            let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
+            style(&cc.egui_ctx);
+            *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(cc.egui_ctx.clone());
+            started_inside.store(true, Ordering::Relaxed);
+            Ok(Box::new(Desktop::new(meta)))
+        }),
+    );
+    *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    HWND.store(0, Ordering::Relaxed);
+    WINDOW_RUNNING.store(false, Ordering::SeqCst);
+    result.is_ok() && started.load(Ordering::Relaxed)
 }
 
 fn style(ctx: &egui::Context) {
