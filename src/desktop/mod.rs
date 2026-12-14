@@ -454,10 +454,11 @@ pub fn run(app: &Arc<App>, url: &str, minimized: bool) -> Result<(), eframe::Err
         data_dir: app.data_dir.to_string_lossy().into_owned(),
         version: env!("CARGO_PKG_VERSION").to_string(),
     };
+    let scale = crate::platform::system_dpi_scale();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 780.0])
-            .with_min_inner_size([940.0, 640.0])
+            .with_inner_size([1180.0 / scale, 780.0 / scale])
+            .with_min_inner_size([940.0 / scale, 640.0 / scale])
             .with_title("ForwardClash")
             .with_transparent(true)
             .with_visible(!minimized),
@@ -470,10 +471,6 @@ pub fn run(app: &Arc<App>, url: &str, minimized: bool) -> Result<(), eframe::Err
             let _ = window_vibrancy::apply_acrylic(cc, Some((9, 12, 15, 168)));
             let _ = window_vibrancy::apply_blur(cc, Some((9, 12, 15, 150)));
             style(&cc.egui_ctx);
-            // winit hands back the window size in device pixels while also
-            // reporting the monitor scale, which draws the layout larger than
-            // the window. Pin the layout to device pixels so every panel fits.
-            cc.egui_ctx.set_pixels_per_point(1.0);
             CONTEXT.set(cc.egui_ctx.clone()).ok();
             Ok(Box::new(Desktop::new(meta, minimized)))
         }),

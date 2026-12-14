@@ -525,6 +525,8 @@ fn utf8_console() {
 fn utf8_console() {}
 
 pub fn start() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    #[cfg(windows)]
+    platform::enable_dpi_awareness();
     if let Err(err) = run() {
         #[cfg(windows)]
         tray::show_info("ForwardClash", &err.to_string());

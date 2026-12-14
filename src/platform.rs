@@ -24,6 +24,26 @@ pub fn open_url(url: &str) -> Result<(), String> {
     open_target(trimmed)
 }
 
+/// Declares per monitor DPI awareness before any window exists. Without it the
+/// window toolkit can mix a 1.0 scale factor for window sizes with a 1.25
+/// render scale, which draws the layout wider than the window.
+pub fn enable_dpi_awareness() {
+    #[cfg(windows)]
+    imp::enable_dpi_awareness();
+}
+
+/// Monitor scale as a factor of 96 DPI, clamped to the range the window uses.
+pub fn system_dpi_scale() -> f32 {
+    #[cfg(windows)]
+    {
+        imp::system_dpi_scale().clamp(1.0, 2.0)
+    }
+    #[cfg(not(windows))]
+    {
+        1.0
+    }
+}
+
 /// Sends a Wake-on-LAN magic packet (UDP broadcast on port 9) to a MAC address.
 pub fn send_wol(mac: &str) -> Result<(), String> {
     let bytes = parse_mac(mac)?;
@@ -124,6 +144,27 @@ mod imp {
 
     use super::{encode_rgba_png, ClipboardMeta};
 
+    /// `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`.
+    const PER_MONITOR_AWARE_V2: isize = -4;
+
+    pub fn enable_dpi_awareness() {
+        // SAFETY: must run before the first window is created. A failure means
+        // the process already declared awareness, which is also fine.
+        unsafe {
+            SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
+        }
+    }
+
+    pub fn system_dpi_scale() -> f32 {
+        // SAFETY: plain query, no pointers.
+        let dpi = unsafe { GetDpiForSystem() };
+        if dpi == 0 {
+            1.0
+        } else {
+            dpi as f32 / 96.0
+        }
+    }
+
     const INPUT_MOUSE: u32 = 0;
     const INPUT_KEYBOARD: u32 = 1;
 
@@ -223,6 +264,8 @@ mod imp {
 
     #[link(name = "user32")]
     extern "system" {
+        fn SetProcessDpiAwarenessContext(value: isize) -> i32;
+        fn GetDpiForSystem() -> u32;
         fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
         fn LockWorkStation() -> i32;
         fn OpenClipboard(h_wnd_new_owner: *mut c_void) -> i32;
