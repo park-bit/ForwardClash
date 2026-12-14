@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "forwardclash"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "arboard",
  "dirs",
