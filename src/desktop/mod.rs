@@ -348,6 +348,9 @@ impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_window(ctx);
         if self.hidden {
+            // Arm one slow wake-up. Without a repaint request the Windows event
+            // loop can spin at full speed while the window is hidden.
+            ctx.request_repaint_after(Duration::from_secs(2));
             return;
         }
         self.seconds += ctx.input(|i| i.stable_dt);
