@@ -1,4 +1,4 @@
-//! Background client for the desktop window.
+﻿//! Background client for the desktop window.
 //!
 //! Every request runs on one worker thread so the UI thread never blocks. The
 //! window pulls finished results each frame and repaints once when new data
@@ -33,6 +33,7 @@ enum Job {
         slot: Slot,
         path: String,
         body: Value,
+        refresh: Vec<(Slot, String)>,
     },
 }
 
@@ -99,14 +100,37 @@ impl Api {
             .name("desktop-api".into())
             .spawn(move || {
                 for job in job_rx {
-                    let done = match job {
-                        Job::Get { slot, path } => (slot, client::get(port, &token, &path)),
-                        Job::Post { slot, path, body } => {
-                            (slot, client::post(port, &token, &path, &body))
+                    match job {
+                        Job::Get { slot, path } => {
+                            let done = (slot, client::get(port, &token, &path));
+                            if done_tx.send(done).is_err() {
+                                break;
+                            }
                         }
-                    };
-                    if done_tx.send(done).is_err() {
-                        break;
+                        Job::Post {
+                            slot,
+                            path,
+                            body,
+                            refresh,
+                        } => {
+                            match client::post(port, &token, &path, &body) {
+                                Ok(_) => {
+                                    // The ack only says the command was accepted.
+                                    // Reload the state it changed instead of storing it.
+                                    for (rslot, rpath) in refresh {
+                                        let done = (rslot, client::get(port, &token, &rpath));
+                                        if done_tx.send(done).is_err() {
+                                            return;
+                                        }
+                                    }
+                                }
+                                Err(err) => {
+                                    if done_tx.send((slot, Err(err))).is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             })
@@ -136,6 +160,7 @@ impl Api {
     }
 
     pub fn post(&mut self, slot: Slot, path: &str, body: Value) {
+        let refresh = refresh_for(path);
         self.inflight += 1;
         if self
             .tx
@@ -143,6 +168,7 @@ impl Api {
                 slot,
                 path: path.to_string(),
                 body,
+                refresh,
             })
             .is_err()
         {
@@ -182,4 +208,26 @@ impl Api {
             _ => None,
         }
     }
+}
+
+/// State to reload after a POST. The POST reply is only an acknowledgement, so
+/// storing it would replace a whole panel with `{ ok: true }`.
+fn refresh_for(path: &str) -> Vec<(Slot, String)> {
+    let mut out = Vec::new();
+    if path.starts_with("/api/clip") && !path.starts_with("/api/clip/files") {
+        out.push((Slot::Clip, "/api/clip".to_string()));
+        out.push((Slot::ClipHistory, "/api/clip/history".to_string()));
+    } else if path.starts_with("/api/devices") {
+        out.push((Slot::Devices, "/api/devices".to_string()));
+    } else if path.starts_with("/api/outbox") || path.starts_with("/api/files") {
+        out.push((Slot::Files, "/api/files/all".to_string()));
+    } else if path.starts_with("/api/doctor") {
+        out.push((Slot::Doctor, "/api/doctor".to_string()));
+    } else {
+        out.push((Slot::Overview, "/api/overview".to_string()));
+        if path.starts_with("/api/phone/messages") {
+            out.push((Slot::Threads, "/api/phone/messages/thread".to_string()));
+        }
+    }
+    out
 }

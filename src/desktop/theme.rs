@@ -242,6 +242,8 @@ pub fn icon_button(ui: &mut Ui, icon_kind: Icon, label: &str, active: bool) -> e
         Vec2::splat(20.0),
     );
     icon(ui.painter(), icon_rect, icon_kind, color);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, label));
     if !label.is_empty() {
         ui.painter().text(
             Pos2::new(rect.left() + 44.0, rect.center().y),
@@ -273,6 +275,7 @@ pub fn pill_button(ui: &mut Ui, text: &str, kind: PillKind) -> egui::Response {
         PillKind::Ghost => (Color32::TRANSPARENT, HAIRLINE, TEXT_DIM),
     };
     let hovered = response.hovered();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     ui.painter().rect_filled(
         rect,
         CornerRadius::same(9),
