@@ -144,7 +144,14 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                             });
                     })
                     .response;
-                if response.interact(Sense::click()).clicked() {
+                if ui
+                    .interact(
+                        response.rect,
+                        ui.id().with(("device", id.as_str())),
+                        Sense::click(),
+                    )
+                    .clicked()
+                {
                     app.active_device = id.clone();
                 }
                 ui.add_space(6.0);
@@ -570,7 +577,14 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
                                 });
                         })
                         .response;
-                    if response.interact(Sense::click()).clicked() {
+                    if ui
+                        .interact(
+                            response.rect,
+                            ui.id().with(("thread", id.as_str())),
+                            Sense::click(),
+                        )
+                        .clicked()
+                    {
                         pick = Some((id.clone(), device.clone(), name.clone()));
                     }
                     ui.add_space(4.0);
