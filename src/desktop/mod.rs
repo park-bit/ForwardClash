@@ -1,4 +1,4 @@
-﻿//! Native desktop window.
+//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -233,6 +233,23 @@ impl Desktop {
                     RichText::new(self.page.subtitle())
                         .font(body(12.0))
                         .color(TEXT_MUTED),
+                );
+                let ctx = ui.ctx();
+                let screen = ctx.screen_rect().size();
+                let ppp = ctx.pixels_per_point();
+                let inner = ctx.input(|i| i.viewport().inner_rect);
+                let zoom = ctx.zoom_factor();
+                ui.label(
+                    RichText::new(format!(
+                        "screen {:.0}x{:.0} ppp {:.2} zoom {:.2} inner {:?}",
+                        screen.x,
+                        screen.y,
+                        ppp,
+                        zoom,
+                        inner.map(|r| r.size())
+                    ))
+                    .font(mono(10.0))
+                    .color(TEXT_MUTED),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

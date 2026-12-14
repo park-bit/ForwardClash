@@ -141,6 +141,7 @@ pub enum Icon {
     Files,
     Phone,
     Bell,
+    Image,
     Settings,
 }
 

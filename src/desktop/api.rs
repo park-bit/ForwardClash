@@ -4,7 +4,7 @@
 //! window pulls finished results each frame and repaints once when new data
 //! lands.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ pub enum Slot {
     Threads,
     Thread,
     Doctor,
+    Photos,
 }
 
 enum Job {
@@ -35,6 +36,15 @@ enum Job {
         body: Value,
         refresh: Vec<(Slot, String)>,
     },
+    Bytes {
+        key: String,
+        path: String,
+    },
+}
+
+enum Out {
+    Json(Slot, Result<Value, String>),
+    Bytes(String, Result<Vec<u8>, String>),
 }
 
 pub struct Data {
@@ -46,6 +56,9 @@ pub struct Data {
     pub threads: Value,
     pub thread: Value,
     pub doctor: Value,
+    pub photos: Value,
+    /// Raw thumbnails keyed by photo id. Decoded once by the photo panel.
+    pub thumbs: HashMap<String, Vec<u8>>,
     pub loaded: bool,
 }
 
@@ -60,6 +73,8 @@ impl Default for Data {
             threads: Value::Null,
             thread: Value::Null,
             doctor: Value::Null,
+            photos: Value::Null,
+            thumbs: HashMap::new(),
             loaded: false,
         }
     }
@@ -79,13 +94,14 @@ impl Data {
             }
             Slot::Thread => self.thread = value,
             Slot::Doctor => self.doctor = value,
+            Slot::Photos => self.photos = value,
         }
     }
 }
 
 pub struct Api {
     tx: Sender<Job>,
-    rx: Receiver<(Slot, Result<Value, String>)>,
+    rx: Receiver<Out>,
     pub data: Data,
     pub errors: VecDeque<String>,
     pub toast: Option<(String, Instant)>,
@@ -95,14 +111,14 @@ pub struct Api {
 impl Api {
     pub fn new(port: u16, token: String) -> Self {
         let (job_tx, job_rx) = channel::<Job>();
-        let (done_tx, done_rx) = channel::<(Slot, Result<Value, String>)>();
+        let (done_tx, done_rx) = channel::<Out>();
         std::thread::Builder::new()
             .name("desktop-api".into())
             .spawn(move || {
                 for job in job_rx {
                     match job {
                         Job::Get { slot, path } => {
-                            let done = (slot, client::get(port, &token, &path));
+                            let done = Out::Json(slot, client::get(port, &token, &path));
                             if done_tx.send(done).is_err() {
                                 break;
                             }
@@ -112,23 +128,27 @@ impl Api {
                             path,
                             body,
                             refresh,
-                        } => {
-                            match client::post(port, &token, &path, &body) {
-                                Ok(_) => {
-                                    // The ack only says the command was accepted.
-                                    // Reload the state it changed instead of storing it.
-                                    for (rslot, rpath) in refresh {
-                                        let done = (rslot, client::get(port, &token, &rpath));
-                                        if done_tx.send(done).is_err() {
-                                            return;
-                                        }
+                        } => match client::post(port, &token, &path, &body) {
+                            Ok(_) => {
+                                // The ack only says the command was accepted.
+                                // Reload the state it changed instead of storing it.
+                                for (rslot, rpath) in refresh {
+                                    let done = Out::Json(rslot, client::get(port, &token, &rpath));
+                                    if done_tx.send(done).is_err() {
+                                        return;
                                     }
                                 }
-                                Err(err) => {
-                                    if done_tx.send((slot, Err(err))).is_err() {
-                                        break;
-                                    }
+                            }
+                            Err(err) => {
+                                if done_tx.send(Out::Json(slot, Err(err))).is_err() {
+                                    break;
                                 }
+                            }
+                        },
+                        Job::Bytes { key, path } => {
+                            let done = Out::Bytes(key, client::get_bytes(port, &token, &path));
+                            if done_tx.send(done).is_err() {
+                                break;
                             }
                         }
                     }
@@ -159,6 +179,20 @@ impl Api {
         }
     }
 
+    pub fn get_bytes(&mut self, key: &str, path: &str) {
+        self.inflight += 1;
+        if self
+            .tx
+            .send(Job::Bytes {
+                key: key.to_string(),
+                path: path.to_string(),
+            })
+            .is_err()
+        {
+            self.inflight = self.inflight.saturating_sub(1);
+        }
+    }
+
     pub fn post(&mut self, slot: Slot, path: &str, body: Value) {
         let refresh = refresh_for(path);
         self.inflight += 1;
@@ -179,21 +213,23 @@ impl Api {
     /// Returns true when at least one result arrived, so the caller repaints.
     pub fn pump(&mut self) -> bool {
         let mut painted = false;
-        while let Ok((slot, result)) = self.rx.try_recv() {
+        while let Ok(out) = self.rx.try_recv() {
             self.inflight = self.inflight.saturating_sub(1);
-            match result {
-                Ok(value) => {
-                    self.data.apply(slot, value);
-                    painted = true;
+            let result = match out {
+                Out::Json(slot, result) => result.map(|value| self.data.apply(slot, value)),
+                Out::Bytes(key, Ok(bytes)) => {
+                    self.data.thumbs.insert(key, bytes);
+                    Ok(())
                 }
-                Err(err) => {
-                    if self.errors.len() >= 4 {
-                        self.errors.pop_front();
-                    }
-                    self.errors.push_back(err);
-                    painted = true;
+                Out::Bytes(_, Err(err)) => Err(err),
+            };
+            if let Err(err) = result {
+                if self.errors.len() >= 4 {
+                    self.errors.pop_front();
                 }
+                self.errors.push_back(err);
             }
+            painted = true;
         }
         painted
     }
