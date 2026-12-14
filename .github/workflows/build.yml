@@ -124,9 +124,17 @@ jobs:
           path: android/build/ForwardClashSync.apk
           if-no-files-found: error
 
-  macos:
-    name: macOS release build
-    runs-on: macos-latest
+  unix:
+    name: ${{ matrix.platform }} release build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            runner: macos-latest
+          - platform: linux-x64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -146,19 +154,19 @@ jobs:
           cargo build --locked --offline --release
           mkdir -p dist
           cp target/release/forwardclash dist/forwardclash
-          tar -czf dist/ForwardClash-macos.tar.gz -C dist forwardclash
+          tar -czf "dist/ForwardClash-${{ matrix.platform }}.tar.gz" -C dist forwardclash
 
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
-          name: ForwardClash-macos
-          path: dist/ForwardClash-macos.tar.gz
+          name: ForwardClash-${{ matrix.platform }}
+          path: dist/ForwardClash-${{ matrix.platform }}.tar.gz
           if-no-files-found: error
 
   release:
     name: Attach build to GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, android, macos]
+    needs: [windows, android, unix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -181,6 +189,12 @@ jobs:
           name: ForwardClash-macos
           path: dist
 
+      - name: Download Linux build
+        uses: actions/download-artifact@v5
+        with:
+          name: ForwardClash-linux-x64
+          path: dist
+
       - name: Combined checksums
         shell: pwsh
         run: |
@@ -198,6 +212,7 @@ jobs:
             dist/ForwardClash-Setup-x64.exe
             dist/ForwardClash-windows-x64.zip
             dist/ForwardClash-macos.tar.gz
+            dist/ForwardClash-linux-x64.tar.gz
             dist/ForwardClashSync.apk
             dist/SHA256SUMS.txt
           generate_release_notes: true

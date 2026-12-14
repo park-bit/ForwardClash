@@ -66,6 +66,23 @@ public class SetupActivity extends Activity {
     private CheckBox mediaCtrlToggle;
     private CheckBox a11yToggle;
     private TextView pairHintView;
+    private TextView connectionView;
+    private final Runnable refreshConnection = new Runnable() {
+        @Override public void run() {
+            String value;
+            if (!cfg.configured()) {
+                value = "Waiting for pairing";
+            } else if (cfg.syncPaused()) {
+                value = "Sync paused";
+            } else {
+                value = SyncService.running ? SyncService.status : "Waiting for sync service";
+            }
+            if (!value.contentEquals(connectionView.getText())) {
+                connectionView.setText(value);
+            }
+            connectionView.postDelayed(this, 1000);
+        }
+    };
     private TextView statusView;
     private TextView clipboardView;
     private volatile boolean alive = true;
@@ -96,6 +113,13 @@ public class SetupActivity extends Activity {
             startSync();
         }
         refreshStatus();
+        refreshConnection.run();
+    }
+
+    @Override
+    protected void onPause() {
+        connectionView.removeCallbacks(refreshConnection);
+        super.onPause();
     }
 
     @Override
@@ -111,6 +135,9 @@ public class SetupActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            if (!SyncService.running) {
+                SelfHeal.ensureSync(this);
+            }
             refreshStatus();
         }
     }
@@ -152,6 +179,10 @@ public class SetupActivity extends Activity {
         root.addView(intro);
 
         LinearLayout pairCard = card(root, "Quick connect");
+        connectionView = new TextView(this);
+        connectionView.setTextColor(COLOR_TEXT);
+        connectionView.setTextSize(15);
+        pairCard.addView(connectionView);
         pairHintView = new TextView(this);
         pairHintView.setText("Finding ForwardClash on your Wi-Fi...");
         pairHintView.setTextColor(COLOR_TEXT);
