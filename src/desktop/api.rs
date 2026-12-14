@@ -1,4 +1,4 @@
-﻿//! Background client for the desktop window.
+//! Background client for the desktop window.
 //!
 //! Every request runs on one worker thread so the UI thread never blocks. The
 //! window pulls finished results each frame and repaints once when new data
@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::client;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
     Devices,
     Overview,
@@ -43,6 +43,7 @@ enum Job {
 }
 
 enum Out {
+    Read(Slot, String, Result<Value, String>),
     Json(Slot, Result<Value, String>),
     Bytes(String, Result<Vec<u8>, String>),
 }
@@ -105,7 +106,7 @@ pub struct Api {
     pub data: Data,
     pub errors: VecDeque<String>,
     pub toast: Option<(String, Instant)>,
-    inflight: usize,
+    pending: HashMap<Slot, String>,
 }
 
 impl Api {
@@ -118,7 +119,8 @@ impl Api {
                 for job in job_rx {
                     match job {
                         Job::Get { slot, path } => {
-                            let done = Out::Json(slot, client::get(port, &token, &path));
+                            let result = client::get(port, &token, &path);
+                            let done = Out::Read(slot, path, result);
                             if done_tx.send(done).is_err() {
                                 break;
                             }
@@ -161,52 +163,50 @@ impl Api {
             data: Data::default(),
             errors: VecDeque::new(),
             toast: None,
-            inflight: 0,
+            pending: HashMap::new(),
         }
     }
 
     pub fn get(&mut self, slot: Slot, path: &str) {
-        self.inflight += 1;
+        if self
+            .pending
+            .get(&slot)
+            .is_some_and(|pending| pending == path)
+        {
+            return;
+        }
+        let path = path.to_owned();
         if self
             .tx
             .send(Job::Get {
                 slot,
-                path: path.to_string(),
+                path: path.clone(),
             })
-            .is_err()
+            .is_ok()
         {
-            self.inflight = self.inflight.saturating_sub(1);
+            self.pending.insert(slot, path);
         }
     }
 
     pub fn get_bytes(&mut self, key: &str, path: &str) {
-        self.inflight += 1;
-        if self
-            .tx
-            .send(Job::Bytes {
-                key: key.to_string(),
-                path: path.to_string(),
-            })
-            .is_err()
-        {
-            self.inflight = self.inflight.saturating_sub(1);
-        }
+        let _ = self.tx.send(Job::Bytes {
+            key: key.into(),
+            path: path.into(),
+        });
     }
 
     pub fn post(&mut self, slot: Slot, path: &str, body: Value) {
-        let refresh = refresh_for(path);
-        self.inflight += 1;
         if self
             .tx
             .send(Job::Post {
                 slot,
-                path: path.to_string(),
+                path: path.into(),
                 body,
-                refresh,
+                refresh: refresh_for(path),
             })
             .is_err()
         {
-            self.inflight = self.inflight.saturating_sub(1);
+            self.notify("Desktop connection worker stopped");
         }
     }
 
@@ -214,8 +214,14 @@ impl Api {
     pub fn pump(&mut self) -> bool {
         let mut painted = false;
         while let Ok(out) = self.rx.try_recv() {
-            self.inflight = self.inflight.saturating_sub(1);
             let result = match out {
+                Out::Read(slot, path, result) => {
+                    if self.pending.get(&slot) != Some(&path) {
+                        continue;
+                    }
+                    self.pending.remove(&slot);
+                    result.map(|value| self.data.apply(slot, value))
+                }
                 Out::Json(slot, result) => result.map(|value| self.data.apply(slot, value)),
                 Out::Bytes(key, Ok(bytes)) => {
                     self.data.thumbs.insert(key, bytes);
@@ -261,9 +267,6 @@ fn refresh_for(path: &str) -> Vec<(Slot, String)> {
         out.push((Slot::Doctor, "/api/doctor".to_string()));
     } else {
         out.push((Slot::Overview, "/api/overview".to_string()));
-        if path.starts_with("/api/phone/messages") {
-            out.push((Slot::Threads, "/api/phone/messages/thread".to_string()));
-        }
     }
     out
 }

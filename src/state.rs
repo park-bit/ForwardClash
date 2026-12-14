@@ -1403,7 +1403,14 @@ impl StateHub {
             .messages_threads
             .iter()
             .filter(|(k, _)| device_id.is_none_or(|d| d.is_empty() || *k == d))
-            .flat_map(|(_, v)| v.iter().cloned())
+            .flat_map(|(device, rows)| {
+                rows.iter().cloned().map(move |mut row| {
+                    if let Some(fields) = row.as_object_mut() {
+                        fields.insert("deviceId".into(), json!(device));
+                    }
+                    row
+                })
+            })
             .collect();
         let messages = match (device_id, thread_id) {
             (Some(d), Some(t)) => g
@@ -1419,7 +1426,7 @@ impl StateHub {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        json!({ "threads": threads, "messages": messages })
+        json!({ "threads": threads, "messages": messages, "threadId": thread_id, "deviceId": device_id })
     }
 
     pub fn update_calls(
@@ -1891,6 +1898,29 @@ mod tests {
 
         let email = extract_entities("Reach me at alex@example.org anytime");
         assert_eq!(email.emails, vec!["alex@example.org"]);
+    }
+
+    #[test]
+    fn conversations_keep_their_owner_when_thread_numbers_overlap() {
+        let dir = std::env::temp_dir().join(format!("fc-thread-test-{}", std::process::id()));
+        let hub = StateHub::load(dir.clone());
+        for device in ["first", "second"] {
+            hub.update_messages(device, vec![json!({"threadId":"7"})]);
+            hub.update_thread_messages(device, "7", vec![json!({"text":device})]);
+        }
+        let all = hub.messages_snapshot(None, None);
+        let owners: std::collections::HashSet<_> = all["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["deviceId"].as_str().unwrap())
+            .collect();
+        assert_eq!(owners, ["first", "second"].into_iter().collect());
+        let selected = hub.messages_snapshot(Some("7"), Some("second"));
+        assert_eq!(selected["threads"].as_array().unwrap().len(), 1);
+        assert_eq!(selected["deviceId"], "second");
+        assert_eq!(selected["messages"][0]["text"], "second");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

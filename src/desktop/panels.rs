@@ -99,7 +99,8 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 let paired = device["paired"] == true;
                 let transport = as_str(device, "transport");
                 let battery = device["battery"].as_i64();
-                let selected = app.active_device == id;
+                let phone = as_str(device, "deviceId");
+                let selected = !phone.is_empty() && app.active_device == phone;
                 ui.allocate_ui(Vec2::new(ui.available_width(), 46.0), |ui| {
                     egui::Frame::new()
                         .fill(if selected { ACCENT_DIM } else { SURFACE_SOFT })
@@ -125,16 +126,28 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                                     if paired {
                                         if pill_button(ui, "Mirror", PillKind::Primary).clicked() {
                                             mirror = true;
-                                            use_device = Some(id.clone());
+                                            use_device = Some(if phone.is_empty() {
+                                                id.clone()
+                                            } else {
+                                                phone.to_owned()
+                                            });
                                         }
                                     } else if pill_button(ui, "Connect", PillKind::Primary)
                                         .clicked()
                                     {
                                         connect = Some(id.clone());
                                     }
-                                    if pill_button(ui, "Ring", PillKind::Ghost).clicked() {
+                                    if !phone.is_empty()
+                                        && pill_button(ui, "Ring", PillKind::Ghost).clicked()
+                                    {
                                         ring = true;
-                                        use_device = Some(id.clone());
+                                        use_device = Some(phone.to_owned());
+                                    }
+                                    if !phone.is_empty()
+                                        && !selected
+                                        && pill_button(ui, "Select", PillKind::Ghost).clicked()
+                                    {
+                                        use_device = Some(phone.to_owned());
                                     }
                                 });
                             });
@@ -143,10 +156,18 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 ui.add_space(6.0);
             }
             if let Some(id) = use_device {
-                app.active_device = id;
+                if id != app.active_device {
+                    app.active_device = id;
+                    app.thread_id.clear();
+                    app.thread_device.clear();
+                    app.message_input.clear();
+                    app.api.data.photos = Value::Null;
+                    app.photos_loaded = false;
+                    app.api
+                        .get(Slot::Threads, &thread_path("", &app.active_device));
+                }
             }
             if let Some(id) = connect {
-                app.active_device = id.clone();
                 app.api.post(
                     Slot::Devices,
                     "/api/devices/connect",
@@ -155,8 +176,11 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 app.api.notify("Connecting");
             }
             if ring {
-                app.api
-                    .post(Slot::Overview, "/api/phone/ring", serde_json::json!({}));
+                app.api.post(
+                    Slot::Overview,
+                    "/api/phone/ring",
+                    serde_json::json!({ "deviceId": app.active_device }),
+                );
                 app.api.notify("Ringing the phone");
             }
             if mirror {
@@ -464,7 +488,10 @@ pub fn photos(app: &mut Desktop, ui: &mut egui::Ui) {
                 continue;
             }
             let name = as_str(item, "name");
-            let texture = app.photo_tex.get(&id).cloned();
+            let texture = app
+                .photo_tex
+                .get(&thumb_path(&id, &app.active_device))
+                .cloned();
             // Fixed cells keep the grid aligned while thumbnails load.
             ui.allocate_ui_with_layout(
                 Vec2::new(128.0, 148.0),
@@ -522,7 +549,6 @@ pub fn photos(app: &mut Desktop, ui: &mut egui::Ui) {
 pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
     let threads = app.api.data.threads.clone();
     let list = as_array(&threads, "threads").to_vec();
-    let messages = as_array(&threads, "messages").to_vec();
     let selected = app.thread_id.clone();
 
     ui.columns(2, |cols| {
@@ -551,13 +577,23 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
                     };
                     let snippet = as_str(thread, "snippet");
                     let preview: String = snippet.chars().take(44).collect();
-                    if row(ui, &name, &preview, selected == id).clicked() {
+                    if row(
+                        ui,
+                        &name,
+                        &preview,
+                        selected == id && app.thread_device == device,
+                    )
+                    .clicked()
+                    {
                         pick = Some((id.clone(), device.clone(), name.clone()));
                     }
                     ui.add_space(4.0);
                 }
             });
             if let Some((id, device, _)) = pick {
+                if app.thread_id != id || app.thread_device != device {
+                    app.message_input.clear();
+                }
                 app.thread_id = id.clone();
                 app.thread_device = device.clone();
                 app.api.get(Slot::Thread, &thread_path(&id, &device));
@@ -566,18 +602,25 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
 
         card(&mut cols[1], SURFACE, |ui| {
             section(ui, "Conversation");
-            if as_array(&app.api.data.thread, "messages").is_empty() && messages.is_empty() {
+            let Some(thread) = list.iter().find(|t| {
+                !app.thread_device.is_empty()
+                    && as_str(t, "threadId") == app.thread_id
+                    && as_str(t, "deviceId") == app.thread_device
+            }) else {
                 empty_state(
                     ui,
                     "Pick a thread",
                     "Messages load from the phone on demand.",
                 );
                 return;
-            }
-            let shown: Vec<Value> = if app.thread_id.is_empty() {
-                messages.clone()
+            };
+            let response = &app.api.data.thread;
+            let shown = if as_str(response, "threadId") == app.thread_id
+                && as_str(response, "deviceId") == app.thread_device
+            {
+                as_array(response, "messages").to_vec()
             } else {
-                as_array(&app.api.data.thread, "messages").to_vec()
+                Vec::new()
             };
             ScrollArea::vertical()
                 .max_height(330.0)
@@ -614,16 +657,18 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
                 let send = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let clicked = pill_button(ui, "Send", PillKind::Primary).clicked();
                 if (clicked || send) && !app.message_input.trim().is_empty() {
-                    let thread = list
-                        .iter()
-                        .find(|t| as_str(t, "threadId") == app.thread_id)
-                        .cloned()
-                        .unwrap_or(Value::Null);
+                    let key = as_str(thread, "notifKey");
+                    if key.is_empty() && as_str(thread, "address").is_empty() {
+                        app.api.notify("No reply address for this conversation");
+                        return;
+                    }
                     let body = serde_json::json!({
                         "deviceId": app.thread_device,
-                        "address": as_str(&thread, "address"),
+                        "address": as_str(thread, "address"),
+                        "threadId": app.thread_id,
+                        "key": key,
                         "text": app.message_input,
-                        "op": "send",
+                        "op": if key.is_empty() { "send" } else { "reply_chat" },
                     });
                     app.api
                         .post(Slot::Threads, "/api/phone/messages/send", body);
@@ -1079,8 +1124,12 @@ pub fn photos_path(device: &str, limit: u32) -> String {
     )
 }
 
-pub fn thumb_path(id: &str) -> String {
-    format!("/api/phone/photo/thumb?id={}", encode(id))
+pub fn thumb_path(id: &str, device: &str) -> String {
+    format!(
+        "/api/phone/photo/thumb?id={}&deviceId={}",
+        encode(id),
+        encode(if device.is_empty() { "*" } else { device })
+    )
 }
 
 fn encode(value: &str) -> String {

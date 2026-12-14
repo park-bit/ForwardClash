@@ -233,7 +233,9 @@ pub fn get_messages_thread(app: &App, url: &str) -> Reply {
                 app.state
                     .update_thread_messages(target_dev, &thread_id, arr.clone());
             }
-            return ok_json(v);
+            return ok_json(json!({
+                "messages": v["messages"], "threadId": thread_id, "deviceId": device_id,
+            }));
         }
     }
     ok_json(snap)

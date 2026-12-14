@@ -1,4 +1,4 @@
-﻿//! Native desktop window.
+//! Native desktop window.
 //!
 //! The window is a client of the local server, so it never blocks on disk or
 //! network work and keeps feature parity with the browser companion. Windows
@@ -181,13 +181,15 @@ impl Desktop {
     }
 
     fn ensure_photo(&mut self, ctx: &egui::Context, id: &str) {
+        let key = panels::thumb_path(id, &self.active_device);
+        let id = key.as_str();
         if self.photo_tex.contains_key(id) || self.photo_failed.contains(id) {
             return;
         }
         let Some(bytes) = self.api.data.thumbs.get(id) else {
             if !self.photo_req.contains(id) {
                 self.photo_req.insert(id.to_string());
-                self.api.get_bytes(id, &panels::thumb_path(id));
+                self.api.get_bytes(id, id);
             }
             return;
         };
@@ -219,11 +221,8 @@ impl Desktop {
             self.last_poll = now;
             self.api.get(Slot::Overview, "/api/overview");
             self.api.get(Slot::Clip, "/api/clip");
-            self.api.get(Slot::Threads, "/api/phone/messages/thread");
-            if !self.active_device.is_empty() {
-                let path = format!("/api/phone/messages/thread?deviceId={}", self.active_device);
-                self.api.get(Slot::Threads, &path);
-            }
+            self.api
+                .get(Slot::Threads, &panels::thread_path("", &self.active_device));
             if !self.thread_id.is_empty() {
                 let path = panels::thread_path(&self.thread_id, &self.thread_device);
                 self.api.get(Slot::Thread, &path);
