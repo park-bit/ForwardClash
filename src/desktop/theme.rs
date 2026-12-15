@@ -9,20 +9,22 @@ use eframe::egui::{
 };
 
 /// Translucent scrim so the acrylic backdrop stays visible behind the panels.
-pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(6, 8, 10, 168);
-pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(16, 20, 24, 214);
-pub const SURFACE_SOFT: Color32 = Color32::from_rgba_premultiplied(17, 20, 24, 170);
+pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(7, 9, 11, 168);
+pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(16, 18, 23, 214);
+pub const SURFACE_SOFT: Color32 = Color32::from_rgba_premultiplied(13, 15, 19, 170);
 pub const HAIRLINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 20);
 pub const HAIRLINE_DIM: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 10);
 pub const TEXT: Color32 = Color32::from_rgb(232, 239, 243);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(174, 186, 196);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(153, 168, 179);
-pub const ACCENT: Color32 = Color32::from_rgb(95, 201, 191);
-pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(13, 27, 26, 34);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(34, 73, 69, 92);
+pub const ACCENT: Color32 = Color32::from_rgb(231, 166, 196);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(243, 201, 220);
+pub const ACCENT_INK: Color32 = Color32::from_rgb(43, 17, 25);
+pub const ACCENT_STRONG: Color32 = Color32::from_rgb(180, 92, 126);
+pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(28, 20, 24, 31);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(83, 60, 71, 92);
 pub const DANGER: Color32 = Color32::from_rgb(228, 119, 107);
 pub const WARN: Color32 = Color32::from_rgb(226, 183, 106);
-pub const INDIGO: Color32 = Color32::from_rgb(86, 108, 214);
 
 pub const RADIUS: u8 = 18;
 pub const RADIUS_SMALL: u8 = 11;
@@ -49,7 +51,31 @@ pub fn ambient(painter: &egui::Painter, rect: Rect) {
     let a = Pos2::new(rect.left() + w * 0.30, rect.top() + h * 0.18);
     let b = Pos2::new(rect.left() + w * 0.78, rect.top() + h * 0.86);
     radial_blob(painter, a, w * 0.55, ACCENT, 26);
-    radial_blob(painter, b, w * 0.45, INDIGO, 20);
+    radial_blob(painter, b, w * 0.45, ACCENT_STRONG, 20);
+}
+
+/// Draws the ForwardClash mark inside a square rect. Geometry comes from
+/// `assets/brand/logo.svg` at a 512 grid.
+pub fn logo(painter: &egui::Painter, rect: Rect) {
+    let scale = rect.width() / 512.0;
+    let radius = (96.0 * scale).round().clamp(2.0, 255.0) as u8;
+    painter.rect_filled(rect, CornerRadius::same(radius), ACCENT);
+    let p = |x: f32, y: f32| Pos2::new(rect.left() + x * scale, rect.top() + y * scale);
+    let bar = |left: f32, top: f32, right: f32, bottom: f32| {
+        Rect::from_min_max(p(left, top), p(right, bottom))
+    };
+    painter.rect_filled(bar(80.0, 160.0, 320.0, 224.0), 0, ACCENT_INK);
+    painter.add(egui::Shape::convex_polygon(
+        vec![p(320.0, 112.0), p(456.0, 192.0), p(320.0, 272.0)],
+        ACCENT_INK,
+        Stroke::NONE,
+    ));
+    painter.rect_filled(bar(192.0, 288.0, 432.0, 352.0), 0, ACCENT_INK);
+    painter.add(egui::Shape::convex_polygon(
+        vec![p(192.0, 240.0), p(56.0, 320.0), p(192.0, 400.0)],
+        ACCENT_INK,
+        Stroke::NONE,
+    ));
 }
 
 pub fn radial_blob(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, alpha: u8) {
@@ -237,7 +263,7 @@ fn paint_focus(ui: &Ui, response: &egui::Response, radius: u8) {
 }
 
 pub fn icon_button(ui: &mut Ui, icon_kind: Icon, label: &str, active: bool) -> egui::Response {
-    let size = Vec2::new(ui.available_width(), 42.0);
+    let size = Vec2::new(ui.available_width(), 44.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let hovered = response.hovered();
     if active {
@@ -287,7 +313,7 @@ pub fn icon_button(ui: &mut Ui, icon_kind: Icon, label: &str, active: bool) -> e
 /// One selectable list row. The text is painted rather than laid out as labels
 /// so the whole row is a single clickable widget.
 pub fn row(ui: &mut Ui, title: &str, subtitle: &str, active: bool) -> egui::Response {
-    let height = if subtitle.is_empty() { 34.0 } else { 44.0 };
+    let height = if subtitle.is_empty() { 38.0 } else { 48.0 };
     let size = Vec2::new(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let hovered = response.hovered();
@@ -344,27 +370,34 @@ pub fn pill_button(ui: &mut Ui, text: &str, kind: PillKind) -> egui::Response {
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font.clone(), TEXT);
-    let size = Vec2::new(galley.size().x + 26.0, 30.0);
+    let size = Vec2::new(galley.size().x + 30.0, 34.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let (fill, stroke_color, text_color) = match kind {
-        PillKind::Primary => (ACCENT_SOFT, ACCENT, Color32::WHITE),
+        PillKind::Primary => (ACCENT, ACCENT, ACCENT_INK),
         PillKind::Ghost => (Color32::TRANSPARENT, HAIRLINE, TEXT_DIM),
     };
     let hovered = response.hovered();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
+    let hover_fill = match kind {
+        PillKind::Primary => ACCENT_HOVER,
+        PillKind::Ghost => Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+    };
     ui.painter().rect_filled(
         rect,
         CornerRadius::same(9),
-        if hovered && kind == PillKind::Ghost {
-            Color32::from_rgba_unmultiplied(255, 255, 255, 18)
-        } else {
-            fill
-        },
+        if hovered { hover_fill } else { fill },
     );
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(9),
-        Stroke::new(1.0_f32, stroke_color),
+        Stroke::new(
+            1.0_f32,
+            if hovered && kind == PillKind::Ghost {
+                ACCENT_SOFT
+            } else {
+                stroke_color
+            },
+        ),
         StrokeKind::Inside,
     );
     ui.painter()

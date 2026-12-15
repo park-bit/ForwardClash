@@ -174,6 +174,25 @@ impl<'a> Desktop<'a> {
         }
     }
 
+    /// Makes the first paired phone the target when nothing is selected, so
+    /// Ring and Mirror have somewhere to go on first run.
+    fn ensure_selection(&mut self) {
+        if !self.active_device.is_empty() {
+            return;
+        }
+        let Some(id) = as_array(&self.api.data.devices, "devices")
+            .iter()
+            .find(|device| device["paired"] == true)
+            .map(|device| as_str(device, "deviceId").to_string())
+            .filter(|id| !id.is_empty())
+        else {
+            return;
+        };
+        *self.active_device = id;
+        self.api
+            .get(Slot::Threads, &panels::thread_path("", self.active_device));
+    }
+
     fn refresh_photos(&mut self) {
         self.photos_loaded = true;
         self.photo_req.clear();
@@ -210,6 +229,7 @@ impl<'a> Desktop<'a> {
     }
 
     fn poll(&mut self, ctx: &egui::Context, force: bool) {
+        self.ensure_selection();
         let now = Instant::now();
         if force || now.duration_since(self.last_poll) >= Duration::from_secs(2) {
             self.last_poll = now;
@@ -246,8 +266,8 @@ impl<'a> Desktop<'a> {
 
     fn rail(&mut self, ui: &mut egui::Ui) {
         ui.add_space(18.0);
-        let (mark, _) = ui.allocate_exact_size(Vec2::new(30.0, 30.0), Sense::hover());
-        theme::icon(ui.painter(), mark, Icon::Phone, ACCENT);
+        let (mark, _) = ui.allocate_exact_size(Vec2::new(34.0, 34.0), Sense::hover());
+        theme::logo(ui.painter(), mark);
         ui.add_space(2.0);
         ui.label(
             RichText::new("ForwardClash")
@@ -321,11 +341,12 @@ impl<'a> Desktop<'a> {
                     self.poll(ui.ctx(), true);
                 }
                 ui.add_space(6.0);
-                if pill_button(ui, "Ring phone", PillKind::Ghost).clicked() {
-                    self.ring_phone();
-                }
-                ui.add_space(6.0);
-                if pill_button(ui, "Mirror", PillKind::Primary).clicked() {
+                let mirror_kind = if self.page == Page::Home {
+                    PillKind::Primary
+                } else {
+                    PillKind::Ghost
+                };
+                if pill_button(ui, "Mirror", mirror_kind).clicked() {
                     self.start_mirror();
                 }
             });
@@ -470,6 +491,7 @@ impl Desktop<'_> {
             .show(ctx, |ui| {
                 self.header(ui);
                 egui::ScrollArea::vertical()
+                    .id_salt("page-body")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         self.body(ui);
@@ -745,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn one_press_sends_one_ring_and_one_mirror_request() {
+    fn one_press_sends_one_mirror_and_a_repeat_is_held() {
         let (port, log, stop) = counting_server();
         let mut selected = "phone-b".to_string();
         let meta = Meta {
@@ -762,17 +784,17 @@ mod tests {
         frame(&mut app, &ctx, raw());
         frame(&mut app, &ctx, raw());
 
-        // Eight rail buttons come before Refresh, Ring phone and Mirror.
+        // Eight rail buttons come before Refresh and Mirror.
         for _ in 0..10 {
             press(&mut app, &ctx, egui::Key::Tab);
         }
         press(&mut app, &ctx, egui::Key::Enter);
-        let rings = wait_for_posts(&log, "/api/phone/ring");
-        assert_eq!(rings.len(), 1, "one press rang {rings:?} times");
+        let mirrors = wait_for_posts(&log, "/api/mirror");
+        assert_eq!(mirrors.len(), 1, "one press started {mirrors:?}");
         assert!(
-            rings[0].contains("phone-b"),
-            "ring dropped the selected phone: {}",
-            rings[0]
+            mirrors[0].contains("phone-b"),
+            "mirror dropped the selected phone: {}",
+            mirrors[0]
         );
 
         // The same activation delivered twice (held key, repeated screen reader
@@ -780,22 +802,24 @@ mod tests {
         press(&mut app, &ctx, egui::Key::Enter);
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(
-            posted(&log, "/api/phone/ring").len(),
-            1,
-            "a repeated activation rang twice"
-        );
-
-        // The header Mirror button sits one tab stop past Ring phone.
-        press(&mut app, &ctx, egui::Key::Tab);
-        press(&mut app, &ctx, egui::Key::Enter);
-        press(&mut app, &ctx, egui::Key::Enter);
-        let mirrors = wait_for_posts(&log, "/api/mirror");
-        std::thread::sleep(Duration::from_millis(250));
-        assert_eq!(
             posted(&log, "/api/mirror").len(),
             1,
-            "a repeated activation started {} mirrors: {mirrors:?}",
-            posted(&log, "/api/mirror").len()
+            "a repeated activation started a second mirror"
+        );
+
+        // Ring shares the same hold, exercised without a simulated device row.
+        app.ring_phone();
+        app.ring_phone();
+        let rings = wait_for_posts(&log, "/api/phone/ring");
+        assert_eq!(
+            rings.len(),
+            1,
+            "a repeated ring reached the server: {rings:?}"
+        );
+        assert!(
+            rings[0].contains("phone-b"),
+            "ring dropped the selected phone: {}",
+            rings[0]
         );
 
         let _ = stop.send(());

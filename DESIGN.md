@@ -62,8 +62,8 @@ companion. Numbers in a column are tabular.
   except hairline separators.
 - Elevation is a hairline plus one step of surface lightness. No drop shadows
   except the native window's own frame shadow.
-- Minimums: 30 px pill buttons, 34 px single-line rows, 44 px rows with a second
-  line, 42 px rail items. Every target grows to 44 px on touch surfaces.
+- Minimums: 34 px pill buttons, 38 px single-line rows, 48 px rows with a second
+  line, 44 px rail items. Every target grows to 44 px on touch surfaces.
 
 ## Focus, keyboard, motion
 

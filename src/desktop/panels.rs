@@ -13,6 +13,18 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
     let pair_url = app.meta.url.clone();
     let web_url = app.meta.url.clone();
     let version = app.meta.version.clone();
+    let selection = match as_array(&app.api.data.devices, "devices")
+        .iter()
+        .find(|d| {
+            !as_str(d, "deviceId").is_empty() && as_str(d, "deviceId") == app.active_device.as_str()
+        })
+        .map(|d| as_str(d, "name").to_string())
+    {
+        _ if app.active_device.is_empty() => ("No phone selected".to_string(), TEXT_MUTED),
+        Some(name) => (format!("Selected {name}"), ACCENT),
+        None => ("Selected phone offline".to_string(), WARN),
+    };
+
     // Leave room for the QR code, link actions and device-row controls.
     let column_count = if ui.available_width() >= 860.0 { 2 } else { 1 };
     let second = column_count - 1;
@@ -20,9 +32,9 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
         card(&mut cols[0], SURFACE, |ui| {
             section(ui, "Connect a phone");
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(148.0), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(152.0), Sense::hover());
                 super::qr(ui.painter(), rect, &pair_url, Color32::from_rgb(12, 16, 20));
-                ui.add_space(6.0);
+                ui.add_space(10.0);
                 ui.vertical(|ui| {
                     text(
                         ui,
@@ -30,9 +42,9 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                         12.0,
                         TEXT_DIM,
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     ui.label(RichText::new(&pair_url).font(mono(11.0)).color(ACCENT));
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     ui.horizontal_wrapped(|ui| {
                         if pill_button(ui, "Copy link", PillKind::Ghost).clicked() {
                             ui.ctx().copy_text(pair_url.clone());
@@ -83,7 +95,13 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
 
     ui.columns(column_count, |cols| {
         card(&mut cols[0], SURFACE, |ui| {
-            section(ui, "Devices");
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Devices").font(heading(14.5)).color(TEXT));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    chip(ui, &selection.0, selection.1, true);
+                });
+            });
+            ui.add_space(8.0);
             let list = as_array(&app.api.data.devices, "devices");
             if list.is_empty() {
                 empty_state(
@@ -104,11 +122,11 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 let battery = device["battery"].as_i64();
                 let phone = as_str(device, "deviceId");
                 let selected = !phone.is_empty() && app.active_device == phone;
-                ui.allocate_ui(Vec2::new(ui.available_width(), 46.0), |ui| {
+                ui.allocate_ui(Vec2::new(ui.available_width(), 56.0), |ui| {
                     egui::Frame::new()
                         .fill(if selected { ACCENT_DIM } else { SURFACE_SOFT })
                         .corner_radius(CornerRadius::same(RADIUS_SMALL))
-                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
@@ -127,7 +145,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                                 });
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                     if paired {
-                                        if pill_button(ui, "Mirror", PillKind::Primary).clicked() {
+                                        if pill_button(ui, "Mirror", PillKind::Ghost).clicked() {
                                             mirror = true;
                                             use_device = Some(if phone.is_empty() {
                                                 id.clone()
@@ -135,8 +153,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                                                 phone.to_owned()
                                             });
                                         }
-                                    } else if pill_button(ui, "Connect", PillKind::Primary)
-                                        .clicked()
+                                    } else if pill_button(ui, "Connect", PillKind::Ghost).clicked()
                                     {
                                         connect = Some(id.clone());
                                     }
@@ -196,29 +213,31 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 ("Queued", as_array(overview, "queue").len()),
                 ("Tasks", as_array(overview, "tasks").len()),
             ];
-            for (label, value) in stats {
-                ui.horizontal(|ui| {
-                    text(ui, label, 12.5, TEXT_DIM);
-                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        text(ui, &value.to_string(), 13.0, TEXT);
-                    });
-                });
-                ui.add_space(2.0);
-            }
-            ui.add_space(8.0);
+            ui.add_space(4.0);
+            ui.columns(stats.len(), |cols| {
+                for (col, (label, value)) in cols.iter_mut().zip(stats) {
+                    col.label(
+                        RichText::new(value.to_string())
+                            .font(heading(20.0))
+                            .color(TEXT),
+                    );
+                    col.label(RichText::new(label).font(body(11.0)).color(TEXT_MUTED));
+                }
+            });
+            ui.add_space(10.0);
             separator(ui);
             ui.add_space(8.0);
             section(ui, "Quick actions");
             ui.horizontal_wrapped(|ui| {
-                if pill_button(ui, "Ring phone", PillKind::Ghost).clicked() {
-                    app.ring_phone();
-                }
                 if pill_button(ui, "Sync clipboard", PillKind::Ghost).clicked() {
                     app.api.get(Slot::Clip, "/api/clip");
                 }
                 if pill_button(ui, "Doctor", PillKind::Ghost).clicked() {
                     app.api.get(Slot::Doctor, "/api/doctor");
                     app.page = super::Page::Settings;
+                }
+                if pill_button(ui, "Files", PillKind::Ghost).clicked() {
+                    app.page = super::Page::Files;
                 }
             });
         });
@@ -272,45 +291,48 @@ pub fn clipboard(app: &mut Desktop, ui: &mut egui::Ui) {
         let mut copy: Option<u64> = None;
         let mut pin: Option<(u64, bool)> = None;
         let mut delete: Option<u64> = None;
-        ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-            for item in items.iter().take(60) {
-                let id = item["id"].as_u64().unwrap_or(0);
-                let pinned = item["pinned"] == true;
-                let device = as_str(item, "device");
-                let content = as_str(item, "text");
-                egui::Frame::new()
-                    .fill(SURFACE_SOFT)
-                    .corner_radius(CornerRadius::same(RADIUS_SMALL))
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                let preview: String = content.chars().take(160).collect();
-                                text(ui, &preview, 12.5, TEXT);
-                                chip(ui, device, TEXT_MUTED, false);
-                            });
-                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                if pill_button(
-                                    ui,
-                                    if pinned { "Unpin" } else { "Pin" },
-                                    PillKind::Ghost,
-                                )
-                                .clicked()
-                                {
-                                    pin = Some((id, !pinned));
-                                }
-                                if pill_button(ui, "Copy", PillKind::Ghost).clicked() {
-                                    copy = Some(id);
-                                }
-                                if pill_button(ui, "Delete", PillKind::Ghost).clicked() {
-                                    delete = Some(id);
-                                }
+        ScrollArea::vertical()
+            .id_salt("clip-history")
+            .max_height(420.0)
+            .show(ui, |ui| {
+                for item in items.iter().take(60) {
+                    let id = item["id"].as_u64().unwrap_or(0);
+                    let pinned = item["pinned"] == true;
+                    let device = as_str(item, "device");
+                    let content = as_str(item, "text");
+                    egui::Frame::new()
+                        .fill(SURFACE_SOFT)
+                        .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    let preview: String = content.chars().take(160).collect();
+                                    text(ui, &preview, 12.5, TEXT);
+                                    chip(ui, device, TEXT_MUTED, false);
+                                });
+                                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if pill_button(ui, "Delete", PillKind::Ghost).clicked() {
+                                        delete = Some(id);
+                                    }
+                                    if pill_button(ui, "Copy", PillKind::Ghost).clicked() {
+                                        copy = Some(id);
+                                    }
+                                    if pill_button(
+                                        ui,
+                                        if pinned { "Unpin" } else { "Pin" },
+                                        PillKind::Ghost,
+                                    )
+                                    .clicked()
+                                    {
+                                        pin = Some((id, !pinned));
+                                    }
+                                });
                             });
                         });
-                    });
-                ui.add_space(6.0);
-            }
-        });
+                    ui.add_space(6.0);
+                }
+            });
         if let Some(id) = copy {
             app.api.post(
                 Slot::ClipHistory,
@@ -392,24 +414,27 @@ pub fn files(app: &mut Desktop, ui: &mut egui::Ui) {
                     "Files you send appear here until the phone fetches them.",
                 );
             }
-            ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                for entry in outbox {
-                    let name = as_str(entry, "name");
-                    let size = entry["size"].as_u64().unwrap_or(0);
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            text(ui, name, 12.5, TEXT);
-                            text(ui, &bytes(size), 11.0, TEXT_MUTED);
+            ScrollArea::vertical()
+                .id_salt("files-outbox")
+                .max_height(380.0)
+                .show(ui, |ui| {
+                    for entry in outbox {
+                        let name = as_str(entry, "name");
+                        let size = entry["size"].as_u64().unwrap_or(0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                text(ui, name, 12.5, TEXT);
+                                text(ui, &bytes(size), 11.0, TEXT_MUTED);
+                            });
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if pill_button(ui, "Remove", PillKind::Ghost).clicked() {
+                                    delete = Some(name.to_string());
+                                }
+                            });
                         });
-                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            if pill_button(ui, "Remove", PillKind::Ghost).clicked() {
-                                delete = Some(name.to_string());
-                            }
-                        });
-                    });
-                    ui.add_space(4.0);
-                }
-            });
+                        ui.add_space(4.0);
+                    }
+                });
             if let Some(name) = delete {
                 app.api.post(
                     Slot::Files,
@@ -436,19 +461,22 @@ pub fn files(app: &mut Desktop, ui: &mut egui::Ui) {
                     "Files shared from the phone land here.",
                 );
             }
-            ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                for entry in inbox {
-                    let name = as_str(entry, "name");
-                    let size = entry["size"].as_u64().unwrap_or(0);
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            text(ui, name, 12.5, TEXT);
-                            text(ui, &bytes(size), 11.0, TEXT_MUTED);
+            ScrollArea::vertical()
+                .id_salt("files-inbox")
+                .max_height(380.0)
+                .show(ui, |ui| {
+                    for entry in inbox {
+                        let name = as_str(entry, "name");
+                        let size = entry["size"].as_u64().unwrap_or(0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                text(ui, name, 12.5, TEXT);
+                                text(ui, &bytes(size), 11.0, TEXT_MUTED);
+                            });
                         });
-                    });
-                    ui.add_space(4.0);
-                }
-            });
+                        ui.add_space(4.0);
+                    }
+                });
         });
     });
 }
@@ -558,34 +586,37 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
                 );
             }
             let mut pick: Option<(String, String, String)> = None;
-            ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
-                for thread in &list {
-                    let id = as_str(thread, "threadId").to_string();
-                    let device = as_str(thread, "deviceId").to_string();
-                    let name = {
-                        let contact = as_str(thread, "name");
-                        let address = as_str(thread, "address");
-                        if contact.is_empty() {
-                            address.to_string()
-                        } else {
-                            contact.to_string()
+            ScrollArea::vertical()
+                .id_salt("message-threads")
+                .max_height(430.0)
+                .show(ui, |ui| {
+                    for thread in &list {
+                        let id = as_str(thread, "threadId").to_string();
+                        let device = as_str(thread, "deviceId").to_string();
+                        let name = {
+                            let contact = as_str(thread, "name");
+                            let address = as_str(thread, "address");
+                            if contact.is_empty() {
+                                address.to_string()
+                            } else {
+                                contact.to_string()
+                            }
+                        };
+                        let snippet = as_str(thread, "snippet");
+                        let preview: String = snippet.chars().take(44).collect();
+                        if row(
+                            ui,
+                            &name,
+                            &preview,
+                            selected == id && app.thread_device == device,
+                        )
+                        .clicked()
+                        {
+                            pick = Some((id.clone(), device.clone(), name.clone()));
                         }
-                    };
-                    let snippet = as_str(thread, "snippet");
-                    let preview: String = snippet.chars().take(44).collect();
-                    if row(
-                        ui,
-                        &name,
-                        &preview,
-                        selected == id && app.thread_device == device,
-                    )
-                    .clicked()
-                    {
-                        pick = Some((id.clone(), device.clone(), name.clone()));
+                        ui.add_space(4.0);
                     }
-                    ui.add_space(4.0);
-                }
-            });
+                });
             if let Some((id, device, _)) = pick {
                 if app.thread_id != id || app.thread_device != device {
                     app.message_input.clear();
@@ -619,6 +650,7 @@ pub fn messages(app: &mut Desktop, ui: &mut egui::Ui) {
                 Vec::new()
             };
             ScrollArea::vertical()
+                .id_salt("message-conversation")
                 .max_height(330.0)
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
@@ -1067,39 +1099,42 @@ pub fn settings(app: &mut Desktop, ui: &mut egui::Ui) {
                     "Checks cover the bridge, firewall, tools and phone link.",
                 );
             }
-            ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
-                for check in checks {
-                    let status = as_str(check, "status");
-                    let color = match status {
-                        "ok" => ACCENT,
-                        "warn" => WARN,
-                        _ => DANGER,
-                    };
-                    let title = as_str(check, "title");
-                    let detail = as_str(check, "detail");
-                    egui::Frame::new()
-                        .fill(SURFACE_SOFT)
-                        .corner_radius(CornerRadius::same(RADIUS_SMALL))
-                        .inner_margin(egui::Margin::symmetric(12, 8))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.painter().circle_filled(
-                                    ui.cursor().min + Vec2::new(5.0, 9.0),
-                                    4.0,
-                                    color,
-                                );
-                                ui.add_space(16.0);
-                                ui.vertical(|ui| {
-                                    text(ui, title, 12.5, TEXT);
-                                    if !detail.is_empty() {
-                                        text(ui, detail, 11.0, TEXT_MUTED);
-                                    }
+            ScrollArea::vertical()
+                .id_salt("settings-checks")
+                .max_height(400.0)
+                .show(ui, |ui| {
+                    for check in checks {
+                        let status = as_str(check, "status");
+                        let color = match status {
+                            "ok" => ACCENT,
+                            "warn" => WARN,
+                            _ => DANGER,
+                        };
+                        let title = as_str(check, "title");
+                        let detail = as_str(check, "detail");
+                        egui::Frame::new()
+                            .fill(SURFACE_SOFT)
+                            .corner_radius(CornerRadius::same(RADIUS_SMALL))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.painter().circle_filled(
+                                        ui.cursor().min + Vec2::new(5.0, 9.0),
+                                        4.0,
+                                        color,
+                                    );
+                                    ui.add_space(16.0);
+                                    ui.vertical(|ui| {
+                                        text(ui, title, 12.5, TEXT);
+                                        if !detail.is_empty() {
+                                            text(ui, detail, 11.0, TEXT_MUTED);
+                                        }
+                                    });
                                 });
                             });
-                        });
-                    ui.add_space(5.0);
-                }
-            });
+                        ui.add_space(5.0);
+                    }
+                });
         });
     });
 }
