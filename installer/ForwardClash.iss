@@ -21,6 +21,8 @@ SolidCompression=yes
 WizardStyle=modern
 OutputDir={#OutDir}
 OutputBaseFilename=ForwardClash-Setup-x64
+SetupIconFile=..\assets\brand\icon.ico
+UninstallDisplayIcon={app}\ForwardClash.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -34,11 +36,12 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "{#StageDir}\ForwardClash.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\assets\brand\icon.ico"; DestDir: "{app}"; DestName: "ForwardClash.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ForwardClash"; Filename: "{app}\ForwardClash.exe"
-Name: "{usersendto}\ForwardClash Phone"; Filename: "{app}\ForwardClash.exe"; Parameters: "send"; Tasks: sendto
-Name: "{autodesktop}\ForwardClash"; Filename: "{app}\ForwardClash.exe"; Tasks: desktopicon
+Name: "{group}\ForwardClash"; Filename: "{app}\ForwardClash.exe"; IconFilename: "{app}\ForwardClash.ico"
+Name: "{usersendto}\ForwardClash Phone"; Filename: "{app}\ForwardClash.exe"; Parameters: "send"; Tasks: sendto; IconFilename: "{app}\ForwardClash.ico"
+Name: "{autodesktop}\ForwardClash"; Filename: "{app}\ForwardClash.exe"; Tasks: desktopicon; IconFilename: "{app}\ForwardClash.ico"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ForwardClash"; ValueData: """{app}\ForwardClash.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: startup

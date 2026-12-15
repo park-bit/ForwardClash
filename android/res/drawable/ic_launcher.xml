@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- ForwardClash mark. Geometry matches assets/brand/logo.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:viewportWidth="512"
+    android:viewportHeight="512">
     <path
-        android:fillColor="#FF2563EB"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillColor="#FFE7A6C4"
+        android:pathData="M96,0H416A96,96 0 0 1 512,96V416A96,96 0 0 1 416,512H96A96,96 0 0 1 0,416V96A96,96 0 0 1 96,0Z" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M30,42 L76,42 M64,31 L76,42 L64,53 M78,66 L32,66 M44,55 L32,66 L44,77"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="7" />
+        android:fillColor="#FF2B1119"
+        android:pathData="M80,160H320V112L456,192L320,272V224H80Z" />
+    <path
+        android:fillColor="#FF2B1119"
+        android:pathData="M432,352H192V400L56,320L192,240V288H432Z" />
 </vector>

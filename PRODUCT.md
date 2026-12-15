@@ -33,7 +33,7 @@ Unlike cloud messengers or multi-account sync tools, ForwardClash runs as a sing
 
 ## Brand Commitments
 
-- Name: **ForwardClash** (`#2563EB` opposing-arrows icon on a crisp dark `#0B0D10` / `#13161C` / `#262B36` rounded-square aesthetic; keep UI free of generic gradients or marketing filler).
+- Name: **ForwardClash** (plum blossom `#E7A6C4` opposing-arrows mark on a crisp dark `#0B0D10` / `#13161C` / `#262B36` rounded-square aesthetic; keep UI free of generic gradients or marketing filler).
 
 ## Evidence on Hand
 

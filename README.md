@@ -1,5 +1,7 @@
 # ForwardClash
 
+<img src="assets/brand/logo.svg" alt="ForwardClash: plum blossom tile with two opposing arrows" width="88" height="88" align="right" />
+
 [![build](https://github.com/park-bit/ForwardClash/actions/workflows/build.yml/badge.svg)](https://github.com/park-bit/ForwardClash/actions/workflows/build.yml)
 
 Phone <-> PC over the same Wi-Fi. One small Windows binary opens a native desktop window and runs quietly in the system tray; connect any phone in one click without typing tokens or URL hashes.

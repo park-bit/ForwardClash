@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ForwardClash">
-  <rect width="512" height="512" rx="96" fill="#2563eb"/>
-  <g fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M132 188h244"/>
-    <path d="M328 140l48 48-48 48"/>
-    <path d="M380 324H136"/>
-    <path d="M184 276l-48 48 48 48"/>
+  <title>ForwardClash</title>
+  <rect width="512" height="512" rx="96" fill="#e7a6c4"/>
+  <g fill="#2b1119">
+    <path d="M80 160H320V112L456 192L320 272V224H80Z"/>
+    <path d="M432 352H192V400L56 320L192 240V288H432Z"/>
   </g>
 </svg>
