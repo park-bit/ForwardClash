@@ -15,8 +15,8 @@ pub const SURFACE_SOFT: Color32 = Color32::from_rgba_premultiplied(17, 20, 24, 1
 pub const HAIRLINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 20);
 pub const HAIRLINE_DIM: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 10);
 pub const TEXT: Color32 = Color32::from_rgb(232, 239, 243);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(141, 154, 166);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(96, 108, 119);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(174, 186, 196);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(153, 168, 179);
 pub const ACCENT: Color32 = Color32::from_rgb(95, 201, 191);
 pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(13, 27, 26, 34);
 pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(34, 73, 69, 92);
@@ -225,6 +225,17 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
+fn paint_focus(ui: &Ui, response: &egui::Response, radius: u8) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect,
+            CornerRadius::same(radius),
+            Stroke::new(2.0_f32, ACCENT),
+            StrokeKind::Inside,
+        );
+    }
+}
+
 pub fn icon_button(ui: &mut Ui, icon_kind: Icon, label: &str, active: bool) -> egui::Response {
     let size = Vec2::new(ui.available_width(), 42.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -269,6 +280,7 @@ pub fn icon_button(ui: &mut Ui, icon_kind: Icon, label: &str, active: bool) -> e
         );
         ui.painter().rect_filled(bar, CornerRadius::same(2), ACCENT);
     }
+    paint_focus(ui, &response, RADIUS_SMALL);
     response
 }
 
@@ -323,6 +335,7 @@ pub fn row(ui: &mut Ui, title: &str, subtitle: &str, active: bool) -> egui::Resp
     }
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, title));
+    paint_focus(ui, &response, RADIUS_SMALL);
     response
 }
 
@@ -356,6 +369,7 @@ pub fn pill_button(ui: &mut Ui, text: &str, kind: PillKind) -> egui::Response {
     );
     ui.painter()
         .text(rect.center(), Align2::CENTER_CENTER, text, font, text_color);
+    paint_focus(ui, &response, 9);
     response
 }
 
@@ -373,4 +387,60 @@ pub fn empty_state(ui: &mut Ui, title: &str, hint: &str) {
         ui.label(egui::RichText::new(hint).font(body(12.0)).color(TEXT_MUTED));
     });
     ui.add_space(20.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Key, Modifiers, RawInput};
+
+    #[test]
+    fn keyboard_focus_is_visible_on_each_control_and_enter_activates_it() {
+        let ctx = egui::Context::default();
+        let frame = |key: Option<Key>, modifiers: Modifiers| {
+            let mut input = RawInput {
+                modifiers,
+                ..Default::default()
+            };
+            if let Some(key) = key {
+                for pressed in [true, false] {
+                    input.events.push(Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    });
+                }
+            }
+            let mut controls = Vec::new();
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    controls = vec![
+                        icon_button(ui, Icon::Home, "Home", true),
+                        row(ui, "Phone", "Connected", true),
+                        pill_button(ui, "Mirror", PillKind::Primary),
+                    ];
+                });
+            });
+            let focused = controls.iter().position(|control| {
+                output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Rect(rect)
+                        if rect.rect == control.rect && rect.stroke == Stroke::new(2.0_f32, ACCENT))
+                })
+            });
+            (
+                focused,
+                controls.iter().position(|control| control.clicked()),
+            )
+        };
+        frame(None, Modifiers::NONE);
+        for expected in 0..3 {
+            frame(Some(Key::Tab), Modifiers::NONE);
+            assert_eq!(frame(None, Modifiers::NONE).0, Some(expected));
+            assert_eq!(frame(Some(Key::Enter), Modifiers::NONE).1, Some(expected));
+        }
+        frame(Some(Key::Tab), Modifiers::SHIFT);
+        assert_eq!(frame(None, Modifiers::NONE).0, Some(1));
+    }
 }

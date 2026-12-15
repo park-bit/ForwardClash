@@ -1,6 +1,10 @@
 /target/
 /dist/
 /.ci/
+/.gemini/
+/brag-output/
+/graphify-out/
+/forwardclash-polish-and-ci-testing.json
 /demos/*
 !/demos/reddit-01-vs-phonelink.jpg
 !/demos/reddit-02-connect-hotspot.jpg

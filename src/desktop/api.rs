@@ -94,6 +94,32 @@ impl Data {
     }
 }
 
+/// Hold window for commands that must not repeat.
+///
+/// A ring restarts the ring, and a second mirror start opens a second scrcpy
+/// window. One press can reach the handler twice when a key repeats, when a
+/// screen reader delivers a second activation, or when two controls answer in
+/// the same frame. Repeats of the same command inside the hold are dropped.
+#[derive(Default)]
+pub struct Hold {
+    last: HashMap<String, Instant>,
+}
+
+impl Hold {
+    /// Records the command and reports whether it may be sent.
+    pub fn allows(&mut self, key: String, window: Duration, now: Instant) -> bool {
+        if self
+            .last
+            .get(&key)
+            .is_some_and(|at| now.saturating_duration_since(*at) < window)
+        {
+            return false;
+        }
+        self.last.insert(key, now);
+        true
+    }
+}
+
 pub struct Api {
     tx: Sender<Job>,
     thumbnails: Sender<String>,
@@ -209,6 +235,15 @@ impl Api {
         }
     }
 
+    pub fn clear_selection_data(&mut self) {
+        for slot in [Slot::Threads, Slot::Thread, Slot::Photos] {
+            self.pending.remove(&slot);
+        }
+        self.data.threads = Value::Null;
+        self.data.thread = Value::Null;
+        self.data.photos = Value::Null;
+    }
+
     pub fn post(&mut self, slot: Slot, path: &str, body: Value) {
         if self
             .tx
@@ -282,4 +317,30 @@ fn refresh_for(path: &str) -> Vec<(Slot, String)> {
         out.push((Slot::Overview, "/api/overview".to_string()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Hold;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn hold_drops_a_repeat_but_lets_a_new_command_and_a_later_one_through() {
+        let mut hold = Hold::default();
+        let start = Instant::now();
+        let window = Duration::from_secs(1);
+        let ring_a = r#"/api/phone/ring {"deviceId":"a"}"#.to_string();
+        let ring_b = r#"/api/phone/ring {"deviceId":"b"}"#.to_string();
+
+        assert!(hold.allows(ring_a.clone(), window, start));
+        // Two controls answering in one frame arrive at the same instant.
+        assert!(!hold.allows(ring_a.clone(), window, start));
+        // A second activation of the same command is the duplicate under test.
+        assert!(!hold.allows(ring_a.clone(), window, start + Duration::from_millis(1)));
+        assert!(!hold.allows(ring_a.clone(), window, start + Duration::from_millis(900)));
+        // A different phone is a different command.
+        assert!(hold.allows(ring_b, window, start + Duration::from_millis(2)));
+        // After the window the same command is allowed again.
+        assert!(hold.allows(ring_a, window, start + window));
+    }
 }

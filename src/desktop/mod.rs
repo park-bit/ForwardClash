@@ -109,9 +109,10 @@ pub fn run_main(app: &Arc<App>, url: &str, minimized: bool) -> bool {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     *SHOW_TX.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
     let mut first = true;
+    let mut active_device = String::new();
     loop {
         if !(first && minimized) {
-            let ok = run_window(app, url);
+            let ok = run_window(app, url, &mut active_device);
             if first && !ok {
                 return false;
             }
@@ -123,9 +124,10 @@ pub fn run_main(app: &Arc<App>, url: &str, minimized: bool) -> bool {
     }
 }
 
-struct Desktop {
+struct Desktop<'a> {
     meta: Meta,
     api: Api,
+    hold: api::Hold,
     page: Page,
     last_poll: Instant,
     last_slow_poll: Instant,
@@ -133,7 +135,7 @@ struct Desktop {
     message_input: String,
     file_input: String,
     dial_input: String,
-    active_device: String,
+    active_device: &'a mut String,
     photo_tex: HashMap<String, egui::TextureHandle>,
     photo_req: HashSet<String>,
     photo_failed: HashSet<String>,
@@ -145,12 +147,13 @@ struct Desktop {
     sized: bool,
 }
 
-impl Desktop {
-    fn new(meta: Meta) -> Self {
+impl<'a> Desktop<'a> {
+    fn new(meta: Meta, active_device: &'a mut String) -> Self {
         let api = Api::new(meta.port, meta.token.clone());
         Self {
             meta,
             api,
+            hold: api::Hold::default(),
             page: Page::Home,
             last_poll: Instant::now() - Duration::from_secs(5),
             last_slow_poll: Instant::now() - Duration::from_secs(30),
@@ -158,7 +161,7 @@ impl Desktop {
             message_input: String::new(),
             file_input: String::new(),
             dial_input: String::new(),
-            active_device: String::new(),
+            active_device,
             photo_tex: HashMap::new(),
             photo_req: HashSet::new(),
             photo_failed: HashSet::new(),
@@ -181,7 +184,7 @@ impl Desktop {
     }
 
     fn ensure_photo(&mut self, ctx: &egui::Context, id: &str) {
-        let key = panels::thumb_path(id, &self.active_device);
+        let key = panels::thumb_path(id, self.active_device);
         let id = key.as_str();
         if self.photo_tex.contains_key(id) || self.photo_failed.contains(id) {
             return;
@@ -213,7 +216,7 @@ impl Desktop {
             self.api.get(Slot::Overview, "/api/overview");
             self.api.get(Slot::Clip, "/api/clip");
             self.api
-                .get(Slot::Threads, &panels::thread_path("", &self.active_device));
+                .get(Slot::Threads, &panels::thread_path("", self.active_device));
             if !self.thread_id.is_empty() {
                 let path = panels::thread_path(&self.thread_id, &self.thread_device);
                 self.api.get(Slot::Thread, &path);
@@ -319,9 +322,7 @@ impl Desktop {
                 }
                 ui.add_space(6.0);
                 if pill_button(ui, "Ring phone", PillKind::Ghost).clicked() {
-                    self.api
-                        .post(Slot::Overview, "/api/phone/ring", serde_json::json!({}));
-                    self.api.notify("Ringing the phone");
+                    self.ring_phone();
                 }
                 ui.add_space(6.0);
                 if pill_button(ui, "Mirror", PillKind::Primary).clicked() {
@@ -336,12 +337,33 @@ impl Desktop {
         }
     }
 
+    fn ring_phone(&mut self) {
+        // A ring lasts twelve seconds. A repeat inside one second is a second
+        // activation of the same press, not a second request.
+        let body = serde_json::json!({ "deviceId": self.active_device });
+        let key = format!("/api/phone/ring {body}");
+        if !self
+            .hold
+            .allows(key, Duration::from_secs(1), Instant::now())
+        {
+            return;
+        }
+        self.api.post(Slot::Overview, "/api/phone/ring", body);
+        self.api.notify("Ring requested");
+    }
+
     fn start_mirror(&mut self) {
-        self.api.post(
-            Slot::Overview,
-            "/api/mirror",
-            serde_json::json!({ "deviceId": self.active_device }),
-        );
+        // scrcpy needs a moment to take the screen. A second start inside five
+        // seconds would open a second window for the same phone.
+        let body = serde_json::json!({ "deviceId": self.active_device });
+        let key = format!("/api/mirror {body}");
+        if !self
+            .hold
+            .allows(key, Duration::from_secs(5), Instant::now())
+        {
+            return;
+        }
+        self.api.post(Slot::Overview, "/api/mirror", body);
         self.api.notify("Starting mirror");
     }
 
@@ -359,12 +381,26 @@ impl Desktop {
     }
 }
 
-impl eframe::App for Desktop {
+impl eframe::App for Desktop<'_> {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // The Windows event loop can defer destroying the HWND until the
+        // next tray open. Remove it from the desktop before the loop parks.
+        crate::platform::set_window_visible(HWND.load(Ordering::Relaxed), false);
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frame(ctx);
+    }
+}
+
+impl Desktop<'_> {
+    /// One window frame. Kept apart from the eframe trait so tests can drive the
+    /// real headings, panels and dispatch without a native frame.
+    fn frame(&mut self, ctx: &egui::Context) {
         self.handle_window(ctx);
         if !self.fixed_scale {
             self.fixed_scale = true;
@@ -471,7 +507,7 @@ impl eframe::App for Desktop {
     }
 }
 
-fn run_window(app: &Arc<App>, url: &str) -> bool {
+fn run_window(app: &Arc<App>, url: &str, active_device: &mut String) -> bool {
     WINDOW_RUNNING.store(true, Ordering::SeqCst);
     let meta = Meta {
         url: url.to_string(),
@@ -508,7 +544,7 @@ fn run_window(app: &Arc<App>, url: &str) -> bool {
             style(&cc.egui_ctx);
             *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(cc.egui_ctx.clone());
             started_inside.store(true, Ordering::Relaxed);
-            Ok(Box::new(Desktop::new(meta)))
+            Ok(Box::new(Desktop::new(meta, active_device)))
         }),
     );
     *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -620,5 +656,148 @@ pub fn bytes(size: u64) -> String {
         format!("{} {}", size, UNITS[0])
     } else {
         format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    type Log = Arc<Mutex<Vec<(String, String, String)>>>;
+
+    /// Loopback server that records every request it serves so a test can count
+    /// what the window actually sent.
+    fn counting_server() -> (u16, Log, mpsc::Sender<()>) {
+        let server = tiny_http::Server::http(("127.0.0.1", 0)).unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let log: Log = Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        let (stop, stopped) = mpsc::channel::<()>();
+        std::thread::spawn(move || loop {
+            if stopped.try_recv().is_ok() {
+                break;
+            }
+            let Ok(Some(mut request)) = server.recv_timeout(Duration::from_millis(50)) else {
+                continue;
+            };
+            let mut body = String::new();
+            let _ = request.as_reader().read_to_string(&mut body);
+            seen.lock().unwrap_or_else(|e| e.into_inner()).push((
+                request.method().as_str().to_string(),
+                request.url().to_string(),
+                body,
+            ));
+            let header =
+                tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                    .unwrap();
+            let _ = request
+                .respond(tiny_http::Response::from_string("{\"ok\":true}").with_header(header));
+        });
+        (port, log, stop)
+    }
+
+    fn posted(log: &Log, path: &str) -> Vec<String> {
+        log.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|(method, url, _)| method == "POST" && url.contains(path))
+            .map(|(_, _, body)| body.clone())
+            .collect()
+    }
+
+    fn wait_for_posts(log: &Log, path: &str) -> Vec<String> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let posts = posted(log, path);
+            if !posts.is_empty() || Instant::now() > deadline {
+                return posts;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn raw() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1180.0, 780.0))),
+            ..Default::default()
+        }
+    }
+
+    fn frame(app: &mut Desktop, ctx: &egui::Context, input: egui::RawInput) {
+        let _ = ctx.run(input, |ctx| app.frame(ctx));
+    }
+
+    /// Presses a key and runs one settling frame, as a real keypress does.
+    fn press(app: &mut Desktop, ctx: &egui::Context, key: egui::Key) {
+        let mut input = raw();
+        for pressed in [true, false] {
+            input.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        frame(app, ctx, input);
+        frame(app, ctx, raw());
+    }
+
+    #[test]
+    fn one_press_sends_one_ring_and_one_mirror_request() {
+        let (port, log, stop) = counting_server();
+        let mut selected = "phone-b".to_string();
+        let meta = Meta {
+            url: format!("http://127.0.0.1:{port}"),
+            token: "test-token".into(),
+            port,
+            inbox: String::new(),
+            outbox: String::new(),
+            data_dir: String::new(),
+            version: "test".into(),
+        };
+        let mut app = Desktop::new(meta, &mut selected);
+        let ctx = egui::Context::default();
+        frame(&mut app, &ctx, raw());
+        frame(&mut app, &ctx, raw());
+
+        // Eight rail buttons come before Refresh, Ring phone and Mirror.
+        for _ in 0..10 {
+            press(&mut app, &ctx, egui::Key::Tab);
+        }
+        press(&mut app, &ctx, egui::Key::Enter);
+        let rings = wait_for_posts(&log, "/api/phone/ring");
+        assert_eq!(rings.len(), 1, "one press rang {rings:?} times");
+        assert!(
+            rings[0].contains("phone-b"),
+            "ring dropped the selected phone: {}",
+            rings[0]
+        );
+
+        // The same activation delivered twice (held key, repeated screen reader
+        // click) must not queue a second command.
+        press(&mut app, &ctx, egui::Key::Enter);
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(
+            posted(&log, "/api/phone/ring").len(),
+            1,
+            "a repeated activation rang twice"
+        );
+
+        // The header Mirror button sits one tab stop past Ring phone.
+        press(&mut app, &ctx, egui::Key::Tab);
+        press(&mut app, &ctx, egui::Key::Enter);
+        press(&mut app, &ctx, egui::Key::Enter);
+        let mirrors = wait_for_posts(&log, "/api/mirror");
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(
+            posted(&log, "/api/mirror").len(),
+            1,
+            "a repeated activation started {} mirrors: {mirrors:?}",
+            posted(&log, "/api/mirror").len()
+        );
+
+        let _ = stop.send(());
     }
 }

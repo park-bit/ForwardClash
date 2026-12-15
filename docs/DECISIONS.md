@@ -48,5 +48,7 @@ Cargo reads locked crate sources from `vendor/` through `.cargo/config.toml`. Th
 ## Window behaviour
 
 - The window is transparent and applies Windows Acrylic through window-vibrancy, with a translucent scrim so text keeps contrast over bright wallpaper.
-- Closing the window hides it. The tray menu brings it back, and Quit ends the process.
+- The layout is pinned to device pixels. On a 125 percent display the toolkit reported the device pixel size as both the window size and the layout size, so the UI drew 25 percent wider than the window and panels were clipped at the right edge. Pinning removes the mismatch; the trade-off is that the window does not grow with display scale yet.
+- Closing the window hides the Win32 handle during teardown, then parks the desktop loop. A tray request rebuilds the window and retains the selected phone for the session. An open window uses a three-second repaint tick for polling and toast expiry. The closed loop waits for a tray request.
+- Ring and Mirror are one-shot commands. The window holds an identical repeat for one second and five seconds. A second activation from one press would restart the ring or spawn a second scrcpy window. The hold keys on the endpoint plus the device ID, so a different phone is never dropped, and it applies only to those two endpoints.
 - Set FORWARDCLASH_WEB to skip the native window and open the browser companion instead.

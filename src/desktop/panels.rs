@@ -13,7 +13,10 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
     let pair_url = app.meta.url.clone();
     let web_url = app.meta.url.clone();
     let version = app.meta.version.clone();
-    ui.columns(2, |cols| {
+    // Leave room for the QR code, link actions and device-row controls.
+    let column_count = if ui.available_width() >= 860.0 { 2 } else { 1 };
+    let second = column_count - 1;
+    ui.columns(column_count, |cols| {
         card(&mut cols[0], SURFACE, |ui| {
             section(ui, "Connect a phone");
             ui.horizontal(|ui| {
@@ -30,7 +33,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                     ui.add_space(6.0);
                     ui.label(RichText::new(&pair_url).font(mono(11.0)).color(ACCENT));
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if pill_button(ui, "Copy link", PillKind::Ghost).clicked() {
                             ui.ctx().copy_text(pair_url.clone());
                         }
@@ -42,7 +45,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
             });
         });
 
-        card(&mut cols[1], SURFACE, |ui| {
+        card(&mut cols[second], SURFACE, |ui| {
             section(ui, "This PC");
             key_value(ui, "Version", &version);
             separator(ui);
@@ -78,7 +81,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
 
     ui.add_space(14.0);
 
-    ui.columns(2, |cols| {
+    ui.columns(column_count, |cols| {
         card(&mut cols[0], SURFACE, |ui| {
             section(ui, "Devices");
             let list = as_array(&app.api.data.devices, "devices");
@@ -156,15 +159,15 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 ui.add_space(6.0);
             }
             if let Some(id) = use_device {
-                if id != app.active_device {
-                    app.active_device = id;
+                if id != *app.active_device {
+                    *app.active_device = id;
                     app.thread_id.clear();
                     app.thread_device.clear();
                     app.message_input.clear();
-                    app.api.data.photos = Value::Null;
+                    app.api.clear_selection_data();
                     app.photos_loaded = false;
                     app.api
-                        .get(Slot::Threads, &thread_path("", &app.active_device));
+                        .get(Slot::Threads, &thread_path("", app.active_device));
                 }
             }
             if let Some(id) = connect {
@@ -176,19 +179,14 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                 app.api.notify("Connecting");
             }
             if ring {
-                app.api.post(
-                    Slot::Overview,
-                    "/api/phone/ring",
-                    serde_json::json!({ "deviceId": app.active_device }),
-                );
-                app.api.notify("Ringing the phone");
+                app.ring_phone();
             }
             if mirror {
                 app.start_mirror();
             }
         });
 
-        card(&mut cols[1], SURFACE, |ui| {
+        card(&mut cols[second], SURFACE, |ui| {
             section(ui, "Activity");
             let overview = &app.api.data.overview;
             let stats = [
@@ -213,9 +211,7 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
             section(ui, "Quick actions");
             ui.horizontal_wrapped(|ui| {
                 if pill_button(ui, "Ring phone", PillKind::Ghost).clicked() {
-                    app.api
-                        .post(Slot::Overview, "/api/phone/ring", serde_json::json!({}));
-                    app.api.notify("Ringing the phone");
+                    app.ring_phone();
                 }
                 if pill_button(ui, "Sync clipboard", PillKind::Ghost).clicked() {
                     app.api.get(Slot::Clip, "/api/clip");
@@ -490,7 +486,7 @@ pub fn photos(app: &mut Desktop, ui: &mut egui::Ui) {
             let name = as_str(item, "name");
             let texture = app
                 .photo_tex
-                .get(&thumb_path(&id, &app.active_device))
+                .get(&thumb_path(&id, app.active_device))
                 .cloned();
             // Fixed cells keep the grid aligned while thumbnails load.
             ui.allocate_ui_with_layout(
