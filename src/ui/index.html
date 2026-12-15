@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="ForwardClash desktop hub for Wi-Fi and USB phone continuity: clipboard sync, notifications, messages, calls, photos, app windows, mirroring, and remote control.">
-<meta name="theme-color" content="#121214">
+<meta name="theme-color" content="#0B0D10">
 <title>ForwardClash</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -12,7 +12,7 @@
 </head>
 <body>
 <svg id="sprite" hidden aria-hidden="true">
-  <symbol id="i-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 4 4 4-4 4"/><path d="M21 8H9a4 4 0 0 0-4 4"/><path d="m7 20-4-4 4-4"/><path d="M3 16h12a4 4 0 0 0 4-4"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24" fill="currentColor"><path d="M3.75 7.5H15V5.25L21.375 9 15 12.75V10.5H3.75Z"/><path d="M20.25 13.5H9V11.25L2.625 15 9 18.75V16.5H20.25Z"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
   <symbol id="i-msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
@@ -117,16 +117,16 @@
       <div id="islandBar" class="island" hidden></div>
 
       <div class="top-actions">
-        <button id="btnCustomizeHome" class="ghost sm" type="button" title="Customize Home cards">
+        <button id="btnCustomizeHome" class="ghost sm" type="button" title="Customize Home cards" aria-label="Customize home">
           <svg><use href="#i-layout"/></svg><span>Customize</span>
         </button>
-        <button id="openPalette" class="ghost sm" type="button" title="Commands (Ctrl+K)">
+        <button id="openPalette" class="ghost sm" type="button" title="Commands (Ctrl+K)" aria-label="Open commands">
           <svg><use href="#i-search"/></svg><span>Commands</span>
         </button>
-        <button id="openTimelineTop" class="ghost sm" type="button" title="Activity timeline">
+        <button id="openTimelineTop" class="ghost sm" type="button" title="Activity timeline" aria-label="Open timeline">
           <svg><use href="#i-clock"/></svg><span>Timeline</span>
         </button>
-        <button id="openShelf" class="ghost sm" type="button" title="Clipboard Shelf (Ctrl+Alt+S)">
+        <button id="openShelf" class="ghost sm" type="button" title="Clipboard Shelf (Ctrl+Alt+S)" aria-label="Open clipboard shelf">
           <svg><use href="#i-shelf"/></svg><span>Shelf</span>
         </button>
         <button id="btnRefreshDevices" class="icon-btn" type="button" title="Refresh all telemetry and devices" aria-label="Refresh">
@@ -158,7 +158,7 @@
           </div>
           <div class="promo-body">
             <strong>Themes: Hive, Bloom, or Graphite</strong>
-            <p class="hint">Try warm honey on charcoal, tonal Material You colors, or crisp paper drafting.</p>
+            <p class="hint">Try plum blossom on charcoal, tonal accents, or crisp paper drafting.</p>
           </div>
           <div class="btn-row">
             <button class="ghost sm" id="promoDismissBtn" type="button">Dismiss</button>
@@ -352,11 +352,11 @@
               <div class="sliders">
                 <label class="slider-item">
                   <span>Volume <strong id="volValLbl">8</strong></span>
-                  <input id="volSlider" type="range" min="0" max="15" value="8">
+                  <input id="volSlider" type="range" min="0" max="15" value="8" aria-label="Volume">
                 </label>
                 <label class="slider-item">
                   <span>Brightness <strong id="briValLbl">50%</strong></span>
-                  <input id="briSlider" type="range" min="10" max="255" value="128">
+                  <input id="briSlider" type="range" min="10" max="255" value="128" aria-label="Brightness">
                 </label>
               </div>
               <div class="inline-form">
@@ -876,7 +876,7 @@
                 <h3>Appearance</h3>
                 <div class="pref-rows">
                   <div class="pref-row">
-                    <div><strong>Theme</strong><p class="hint">Choose Hive honey, Bloom tonal, or Graphite drafting surfaces.</p></div>
+                    <div><strong>Theme</strong><p class="hint">Choose Hive plum, Bloom tonal, or Graphite drafting surfaces.</p></div>
                     <div class="seg" id="themeSeg">
                       <button type="button" data-th="bloom">Bloom</button>
                       <button type="button" data-th="hive" class="on">Hive</button>

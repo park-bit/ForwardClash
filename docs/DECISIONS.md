@@ -53,3 +53,10 @@ Cargo reads locked crate sources from `vendor/` through `.cargo/config.toml`. Th
 - Ring and Mirror are one-shot commands. The window holds an identical repeat for one second and five seconds. A second activation from one press would restart the ring or spawn a second scrcpy window. The hold keys on the endpoint plus the device ID, so a different phone is never dropped, and it applies only to those two endpoints.
 - The hub uses one accent action per page: Mirror in the header on Home, and each page's own submit or start action elsewhere. When no phone is selected and one is paired, the window selects it so Ring and Mirror have a target.
 - Set FORWARDCLASH_WEB to skip the native window and open the browser companion instead.
+
+## Web companion
+
+- Hive dark is the default surface and carries the plum tokens from `DESIGN.md`. Bloom seeds and Graphite remain opt-in themes, and the logo field and ink stay fixed across all of them.
+- At 720 px and below the layout is one-handed: a bottom tab rail, icon-only top actions with labels kept for assistive tech, 44 px targets, 16 px inputs so mobile browsers do not zoom on focus, and no horizontal overflow on any page.
+- On a narrow phone the hero device and media cards stack, the media controls wrap below the track info, and the promo banner stacks its actions rather than squeezing text.
+- The theme colour meta tag and manifest use `#0B0D10` for the dark base, and the script deck default colour uses the plum accent.

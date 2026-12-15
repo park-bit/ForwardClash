@@ -80,7 +80,7 @@ companion. Numbers in a column are tabular.
 
 - **Card**: `surface` fill, hairline border, 18 radius, 16 padding, 14 gap between
   cards. Never nest a card in a card; use `raised` rows inside.
-- **Pill button**: 30 high, 13 horizontal padding, 12.5 label. Primary uses
+- **Pill button**: 34 high, 16 horizontal padding, 13 label. Primary uses
   `accent` fill with `accent-ink` text; ghost uses transparent fill, hairline
   border, `text-secondary` label. One primary per card.
 - **Row**: full width, one clickable widget, 11 radius, `raised` fill, active row

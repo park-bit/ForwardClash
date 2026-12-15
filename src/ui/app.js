@@ -227,7 +227,7 @@
 
     const tMeta = document.querySelector('meta[name="theme-color"]');
     if (tMeta) {
-      tMeta.content = getComputedStyle(root).getPropertyValue('--surface').trim() || '#121214';
+      tMeta.content = getComputedStyle(root).getPropertyValue('--surface').trim() || '#0B0D10';
     }
 
     document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.th === nextTheme));
@@ -1612,7 +1612,7 @@
   $('dCancelBtn').onclick = () => { $('deckEditor').hidden = true; };
   $('dSaveBtn').onclick = async () => {
     const cur = deckTilesCache.slice();
-    cur.push({ id: 't_' + Date.now(), label: $('dLabel').value || 'Action', action: $('dAction').value, arg: $('dArg').value, icon: 'bolt', color: '#FFB95F' });
+    cur.push({ id: 't_' + Date.now(), label: $('dLabel').value || 'Action', action: $('dAction').value, arg: $('dArg').value, icon: 'bolt', color: '#E7A6C4' });
     await apiJson('/api/deck', { tiles: cur });
     $('deckEditor').hidden = true;
     $('dLabel').value = '';
