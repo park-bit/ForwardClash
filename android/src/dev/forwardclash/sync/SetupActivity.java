@@ -60,6 +60,8 @@ public class SetupActivity extends Activity {
     private CheckBox storageToggle;
     private CheckBox mediaCtrlToggle;
     private CheckBox a11yToggle;
+    private CheckBox a11yUpiToggle;
+    private Button accessibilityBtn;
     private TextView pairHintView;
     private TextView connectionView;
     private final Runnable refreshConnection = new Runnable() {
@@ -88,6 +90,7 @@ public class SetupActivity extends Activity {
         super.onCreate(savedInstanceState);
         Ui.styleWindow(this);
         cfg = new Config(this);
+        SelfHeal.enforcePreference(this);
         setContentView(buildUi());
         fillFromConfig();
         applyIntent(getIntent());
@@ -233,7 +236,9 @@ public class SetupActivity extends Activity {
         storageToggle = check(connCard, "Allow PC to browse phone storage (opt-in)");
         mediaCtrlToggle = check(connCard, "Sync media player controls to PC");
         a11yToggle = check(connCard,
-                "Keep accessibility bridge alive (typing on phone; blocks UPI apps)");
+                "Keep clipboard bridge alive (copy anywhere to PC)");
+        a11yUpiToggle = check(connCard,
+                "Auto-pause clipboard bridge in UPI apps (resume in 1 tap)");
 
         Button save = button(connCard, "Save and start", true, Ui.dp(this, 16));
         save.setOnClickListener(v -> save(true));
@@ -253,8 +258,8 @@ public class SetupActivity extends Activity {
             Toast.makeText(this, "Status refreshed", Toast.LENGTH_SHORT).show();
         });
 
-        Button accessibility = button(statusCard, "Enable clipboard bridge", false, Ui.dp(this, 8));
-        accessibility.setOnClickListener(v -> openAccessibilitySettings());
+        accessibilityBtn = button(statusCard, "Enable clipboard bridge", false, Ui.dp(this, 8));
+        accessibilityBtn.setOnClickListener(v -> enableOrResumeBridge());
 
         Button battery = button(statusCard, "Allow background (battery)", false, Ui.dp(this, 8));
         battery.setOnClickListener(v -> requestBatteryExemption());
@@ -540,6 +545,7 @@ public class SetupActivity extends Activity {
         storageToggle.setChecked(cfg.storage());
         mediaCtrlToggle.setChecked(cfg.mediaCtrl());
         a11yToggle.setChecked(cfg.a11yKeepAlive());
+        a11yUpiToggle.setChecked(cfg.a11yAutoPauseUpi());
     }
 
     private void refreshStatus() {
@@ -550,8 +556,20 @@ public class SetupActivity extends Activity {
         NotificationManager nmgr = getSystemService(NotificationManager.class);
         NotificationChannel notice = nmgr == null ? null : nmgr.getNotificationChannel(SyncService.CHANNEL);
         boolean noticeOn = notice == null || notice.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        String bridgeState = bridge
+                ? "on"
+                : (cfg.a11yPausedForUpi() ? "paused for UPI" : "off");
+        if (accessibilityBtn != null) {
+            if (bridge) {
+                accessibilityBtn.setText("Accessibility settings (bridge is on)");
+            } else if (cfg.a11yPausedForUpi() && SelfHeal.canWriteSecureSettings(this)) {
+                accessibilityBtn.setText("Resume clipboard bridge");
+            } else {
+                accessibilityBtn.setText("Enable clipboard bridge");
+            }
+        }
         String text = "Service: " + (SyncService.running ? "running" : "stopped")
-                + "\nClipboard / Input bridge: " + (bridge ? "on" : "off")
+                + "\nClipboard / Input bridge: " + bridgeState
                 + "\nNotification / Media access: " + (nl ? "on" : "off")
                 + "\nBattery: " + (battery ? "unrestricted" : "may be limited")
                 + "\nSync notice: " + (noticeOn ? "on" : "off - phone may stop sync")
@@ -559,8 +577,10 @@ public class SetupActivity extends Activity {
                         ? (SelfHeal.canWriteSecureSettings(this) ? "armed" : "off (needs one adb grant)")
                         : "off")
                 + (bridge
-                        ? "\n\nGoogle Pay / BHIM will refuse payments while the bridge is on.\nTurn it off in the row above when you need UPI."
-                        : "\n\nNotifications, SMS, calls, photos, files and clipboard-from-PC work without the bridge.")
+                        ? (cfg.a11yAutoPauseUpi()
+                                ? "\n\nGlobal copy-from-phone is active and will auto-pause if you open a UPI app."
+                                : "\n\nGoogle Pay / BHIM may ask to turn off the bridge during payments.")
+                        : "\n\nTurn on the clipboard bridge above for automatic copy-from-phone in any app.")
                 + "\n\n" + SyncService.status;
         statusView.setText(text);
 
@@ -685,16 +705,17 @@ public class SetupActivity extends Activity {
         cfg.setFeature("contacts", contactsToggle.isChecked());
         cfg.setFeature("storage", storageToggle.isChecked());
         cfg.setFeature("mediaCtrl", mediaCtrlToggle.isChecked());
+        cfg.setA11yAutoPauseUpi(a11yUpiToggle.isChecked());
         cfg.setA11yKeepAlive(a11yToggle.isChecked());
         if (a11yToggle.isChecked()) {
-            // Re-arm a flag the ROM cleared; if the bridge is not listed at
-            // all, send the user to Android Settings instead of enabling it
-            // silently behind their back.
-            SelfHeal.restoreAccessibility(this);
-            if (!SelfHeal.accessibilityArmed(this)) {
+            cfg.setA11yPausedForUpi(false);
+            SyncService.clearUpiPausedNotice(this);
+            if (!SelfHeal.accessibilityArmed(this) && !SelfHeal.enableAccessibility(this)) {
                 openAccessibilitySettings();
             }
         } else {
+            cfg.setA11yPausedForUpi(false);
+            SyncService.clearUpiPausedNotice(this);
             SelfHeal.disableAccessibility(this);
         }
         if (start) {
@@ -715,6 +736,21 @@ public class SetupActivity extends Activity {
     }
 
     // --------------------------------------------------------------- settings
+
+    private void enableOrResumeBridge() {
+        cfg.setA11yKeepAlive(true);
+        cfg.setA11yPausedForUpi(false);
+        if (a11yToggle != null) {
+            a11yToggle.setChecked(true);
+        }
+        SyncService.clearUpiPausedNotice(this);
+        if (!isBridgeEnabled() && SelfHeal.enableAccessibility(this)) {
+            refreshStatus();
+            Toast.makeText(this, "Clipboard bridge enabled", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        openAccessibilitySettings();
+    }
 
     private void openAccessibilitySettings() {
         // Tapping the button is the opt-in: otherwise enforcement would switch

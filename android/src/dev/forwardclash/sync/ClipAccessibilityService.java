@@ -14,8 +14,12 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Watches for copy actions across Android. On Android 10+, background apps
@@ -24,6 +28,24 @@ import java.util.Locale;
  */
 public class ClipAccessibilityService extends AccessibilityService {
     private static final String TAG = "ForwardClashClip";
+    private static final Set<String> UPI_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "com.google.android.apps.nbu.paisa.user",
+            "com.phonepe.app",
+            "com.phonepe.app.business",
+            "net.one97.paytm",
+            "com.paytm.merchants",
+            "in.org.npci.upiapp",
+            "com.dreamplug.androidapp",
+            "in.amazon.mShop.android.shopping",
+            "money.super.payments",
+            "com.naviapp",
+            "com.fampay.in",
+            "in.fampay.app",
+            "com.hdfcbank.payzapp",
+            "com.csam.icici.bank.imobile",
+            "com.axis.mobile",
+            "com.sbi.lotusintouch"
+    )));
     private static volatile ClipAccessibilityService instance;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -41,6 +63,8 @@ public class ClipAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         cfg = new Config(this);
+        cfg.setA11yPausedForUpi(false);
+        SyncService.clearUpiPausedNotice(this);
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         clipboard.addPrimaryClipChangedListener(listener);
         Log.w(TAG, "clipboard bridge connected");
@@ -152,6 +176,14 @@ public class ClipAccessibilityService extends AccessibilityService {
         int type = event.getEventType();
         long now = SystemClock.elapsedRealtime();
 
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && pkg != null
+                && cfg.a11yAutoPauseUpi()
+                && UPI_PACKAGES.contains(pkg.toString())) {
+            pauseForUpi();
+            return;
+        }
+
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
             int from = event.getFromIndex();
             int to = event.getToIndex();
@@ -163,28 +195,41 @@ public class ClipAccessibilityService extends AccessibilityService {
 
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             boolean recentSelection = now - lastSelectionAt < 8000;
-            if (looksLikeCopyAction(event) || recentSelection) {
+            if (looksLikeCopyAction(event) || hasCopyNode(event) || recentSelection) {
                 lastSelectionAt = 0;
                 scheduleCapture(260, false);
             }
             return;
         }
 
-        if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+        if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_ANNOUNCEMENT) {
             if (containsKeyword(event, "copied") || containsKeyword(event, "clipboard")) {
                 scheduleCapture(180, true);
             }
             return;
         }
 
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (pkg != null && "com.android.systemui".equals(pkg.toString())
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != null) {
+            String pkgName = pkg.toString();
+            if ("com.vivo.clipboard".equals(pkgName)
+                    || ("com.android.systemui".equals(pkgName)
                     && (containsKeyword(event, "clip")
                     || containsKeyword(event, "copied")
-                    || containsKeyword(event, "image"))) {
+                    || containsKeyword(event, "image")))) {
                 scheduleCapture(180, true);
             }
         }
+    }
+
+    private void pauseForUpi() {
+        cfg.setA11yPausedForUpi(true);
+        SelfHeal.disableAccessibility(this);
+        if (Build.VERSION.SDK_INT >= 24) {
+            disableSelf();
+        }
+        SyncService.notifyUpiPaused(this);
+        Log.w(TAG, "paused clipboard bridge for UPI app");
     }
 
     @Override
@@ -221,6 +266,51 @@ public class ClipAccessibilityService extends AccessibilityService {
         return containsKeyword(event, "copy")
                 || containsKeyword(event, "cut")
                 || containsKeyword(event, "clipboard");
+    }
+
+    private static boolean hasCopyNode(AccessibilityEvent event) {
+        try {
+            AccessibilityNodeInfo source = event.getSource();
+            if (source == null) {
+                return false;
+            }
+            return nodeMatchesCopy(source, 0);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean nodeMatchesCopy(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 2) {
+            return false;
+        }
+        String resId = node.getViewIdResourceName();
+        if (matchesCopyText(resId)) {
+            return true;
+        }
+        CharSequence desc = node.getContentDescription();
+        if (desc != null && matchesCopyText(desc.toString())) {
+            return true;
+        }
+        CharSequence text = node.getText();
+        if (text != null && matchesCopyText(text.toString())) {
+            return true;
+        }
+        int children = Math.min(node.getChildCount(), 4);
+        for (int i = 0; i < children; i++) {
+            if (nodeMatchesCopy(node.getChild(i), depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesCopyText(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return false;
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        return lower.contains("copy") || lower.contains("cut") || lower.contains("clipboard");
     }
 
     private static boolean containsKeyword(AccessibilityEvent event, String keyword) {

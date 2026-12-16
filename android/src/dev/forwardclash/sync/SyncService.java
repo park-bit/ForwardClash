@@ -60,10 +60,12 @@ public class SyncService extends Service {
     static final String ACTION_MIRROR = "dev.forwardclash.sync.MIRROR";
     static final String ACTION_STOP = "dev.forwardclash.sync.STOP";
     static final String ACTION_START = "dev.forwardclash.sync.START";
+    static final String ACTION_RESUME_BRIDGE = "dev.forwardclash.sync.RESUME_BRIDGE";
     static final String ACTION_SHARE_URIS = "dev.forwardclash.sync.SHARE_URIS";
     static final String ACTION_SHARE_TEXT = "dev.forwardclash.sync.SHARE_TEXT";
     static final String EXTRA_URIS = "uris";
     static final int PAUSED_ID = 1002;
+    static final int UPI_PAUSED_ID = 1003;
     private static final int WATCHDOG_ID = 11;
     /** How often the safety net checks that sync is still alive. */
     private static final long WATCHDOG_INTERVAL_MS = 4 * 60 * 1000L;
@@ -149,6 +151,8 @@ public class SyncService extends Service {
 
         if (ACTION_SEND.equals(action)) {
             new Thread(this::sendCurrentClipboard, "forwardclash-send").start();
+        } else if (ACTION_RESUME_BRIDGE.equals(action)) {
+            resumeClipboardBridge();
         } else if (ACTION_MIRROR.equals(action)) {
             new Thread(this::triggerMirror, "forwardclash-mirror").start();
         } else if (ACTION_SHARE_URIS.equals(action)) {
@@ -966,6 +970,49 @@ public class SyncService extends Service {
         } catch (Exception e) {
             String msg = e.getMessage() == null ? "PC unreachable" : e.getMessage();
             main.post(() -> Toast.makeText(this, "Mirror failed: " + msg, Toast.LENGTH_LONG).show());
+        }
+    }
+
+    private void resumeClipboardBridge() {
+        clearUpiPausedNotice(this);
+        if (SelfHeal.enableAccessibility(this)) {
+            publish("Clipboard bridge resumed", true);
+            main.post(() -> Toast.makeText(this, "Clipboard bridge resumed", Toast.LENGTH_SHORT).show());
+            return;
+        }
+        Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+        main.post(() -> Toast.makeText(this, "Turn on ForwardClash in Accessibility", Toast.LENGTH_LONG).show());
+    }
+
+    static void notifyUpiPaused(Context ctx) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (nm == null) {
+            return;
+        }
+        Intent resumeIntent = new Intent(ctx, SyncService.class).setAction(ACTION_RESUME_BRIDGE);
+        int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent resume = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? PendingIntent.getForegroundService(ctx, 13, resumeIntent, flags)
+                : PendingIntent.getService(ctx, 13, resumeIntent, flags);
+        Icon clipIcon = Icon.createWithResource(ctx, R.drawable.ic_clip_tile);
+        Notification notice = new Notification.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Clipboard bridge paused for UPI")
+                .setContentText("Tap to resume copy-from-phone when finished paying")
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(resume)
+                .addAction(new Notification.Action.Builder(clipIcon, "Resume bridge", resume).build())
+                .build();
+        nm.notify(UPI_PAUSED_ID, notice);
+    }
+
+    static void clearUpiPausedNotice(Context ctx) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (nm != null) {
+            nm.cancel(UPI_PAUSED_ID);
         }
     }
 

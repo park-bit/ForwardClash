@@ -109,15 +109,39 @@ final class Config {
     }
 
     /**
-     * Off by default. Keeping the accessibility bridge armed makes UPI apps
-     * (Google Pay, BHIM, PhonePe) refuse to run, so it is strictly opt-in.
+     * Kept active by default so copies anywhere on the phone reach the PC;
+     * pauses automatically in UPI apps when auto-pause is enabled.
      */
     boolean a11yKeepAlive() {
-        return prefs.getBoolean("a11yKeepAlive", false);
+        return prefs.getBoolean("a11yKeepAlive", true);
     }
 
     void setA11yKeepAlive(boolean on) {
         prefs.edit().putBoolean("a11yKeepAlive", on).apply();
+    }
+
+    boolean a11yAutoPauseUpi() {
+        return prefs.getBoolean("a11yAutoPauseUpi", true);
+    }
+
+    void setA11yAutoPauseUpi(boolean on) {
+        prefs.edit().putBoolean("a11yAutoPauseUpi", on).apply();
+    }
+
+    boolean a11yPausedForUpi() {
+        return prefs.getBoolean("a11yPausedForUpi", false);
+    }
+
+    void setA11yPausedForUpi(boolean paused) {
+        prefs.edit().putBoolean("a11yPausedForUpi", paused).apply();
+    }
+
+    boolean consumeA11yDefaultMigration() {
+        if (prefs.getBoolean("a11yDefaultV2", false)) {
+            return false;
+        }
+        prefs.edit().putBoolean("a11yDefaultV2", true).apply();
+        return true;
     }
 
     void setFeature(String key, boolean enabled) {

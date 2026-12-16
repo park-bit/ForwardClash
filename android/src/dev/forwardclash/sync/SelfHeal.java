@@ -53,9 +53,8 @@ final class SelfHeal {
      * Returns true when the setting changed.
      */
     static boolean restoreAccessibility(Context ctx) {
-        // Only when the user explicitly opted in: an always-on accessibility
-        // service makes UPI apps (Google Pay, BHIM, PhonePe) block payments.
-        if (!new Config(ctx).a11yKeepAlive()) {
+        Config cfg = new Config(ctx);
+        if (!cfg.a11yKeepAlive() || cfg.a11yPausedForUpi()) {
             return false;
         }
         if (accessibilityArmed(ctx)) {
@@ -79,6 +78,41 @@ final class SelfHeal {
             return true;
         } catch (Exception e) {
             Log.w(TAG, "could not restore the accessibility bridge: " + e);
+            return false;
+        }
+    }
+
+    /**
+     * Enables our own accessibility service in place without dropping any other
+     * enabled services. Used on opt-in and one-tap resume after UPI payments.
+     */
+    static boolean enableAccessibility(Context ctx) {
+        Config cfg = new Config(ctx);
+        cfg.setA11yKeepAlive(true);
+        cfg.setA11yPausedForUpi(false);
+        if (!canWriteSecureSettings(ctx)) {
+            return false;
+        }
+        try {
+            ComponentName ours = new ComponentName(ctx, ClipAccessibilityService.class);
+            String oursFlat = ours.flattenToString();
+            String flat = Settings.Secure.getString(
+                    ctx.getContentResolver(), "enabled_accessibility_services");
+            String next;
+            if (flat == null || flat.isEmpty()) {
+                next = oursFlat;
+            } else if (flat.contains(oursFlat)) {
+                next = flat;
+            } else {
+                next = flat + ":" + oursFlat;
+            }
+            Settings.Secure.putString(
+                    ctx.getContentResolver(), "enabled_accessibility_services", next);
+            Settings.Secure.putInt(ctx.getContentResolver(), "accessibility_enabled", 1);
+            Log.w(TAG, "accessibility bridge enabled");
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "could not enable accessibility bridge: " + e);
             return false;
         }
     }
@@ -165,7 +199,12 @@ final class SelfHeal {
      * off in Android Settings also stays respected.
      */
     static void enforcePreference(Context ctx) {
-        if (new Config(ctx).a11yKeepAlive()) {
+        Config cfg = new Config(ctx);
+        if (cfg.consumeA11yDefaultMigration()) {
+            enableAccessibility(ctx);
+            return;
+        }
+        if (cfg.a11yKeepAlive() && !cfg.a11yPausedForUpi()) {
             restoreAccessibility(ctx);
         } else {
             disableAccessibility(ctx);
