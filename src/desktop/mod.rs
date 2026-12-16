@@ -247,6 +247,7 @@ impl<'a> Desktop<'a> {
             self.api.get(Slot::Devices, "/api/devices");
             self.api.get(Slot::Files, "/api/files/all");
             self.api.get(Slot::ClipHistory, "/api/clip/history");
+            self.api.get(Slot::Timeline, "/api/timeline");
         }
         if self.api.data.doctor.is_null() {
             self.api.get(Slot::Doctor, "/api/doctor");

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.5.2"
+  #define AppVersion "0.6.0"
 #endif
 
 [Setup]
@@ -37,6 +37,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#StageDir}\ForwardClash.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\assets\brand\icon.ico"; DestDir: "{app}"; DestName: "ForwardClash.ico"; Flags: ignoreversion
+
+[InstallDelete]
+Type: files; Name: "{app}\ForwardClash.exe.bak-*"
 
 [Icons]
 Name: "{group}\ForwardClash"; Filename: "{app}\ForwardClash.exe"; IconFilename: "{app}\ForwardClash.ico"

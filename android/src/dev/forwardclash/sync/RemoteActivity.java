@@ -5,8 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -14,6 +12,8 @@ import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.speech.RecognizerIntent;
+import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -58,6 +58,9 @@ public class RemoteActivity extends Activity implements SensorEventListener {
     private ImageView pcScreenView;
     private GridLayout deckGrid;
     private Button gyroBtn;
+    private Button tabPad;
+    private Button tabScreen;
+    private Button tabDeck;
     private TextView hintBanner;
 
     private float lastX, lastY;
@@ -68,6 +71,7 @@ public class RemoteActivity extends Activity implements SensorEventListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.styleWindow(this);
         cfg = new Config(this);
         sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensors != null) {
@@ -80,22 +84,37 @@ public class RemoteActivity extends Activity implements SensorEventListener {
     private LinearLayout buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0B0D10);
-        int pad = dp(12);
-        root.setPadding(pad, dp(16), pad, pad);
+        root.setBackgroundColor(Ui.BASE);
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 16));
+
+        TextView title = Ui.title(this, "Remote");
+        title.setPadding(0, 0, 0, Ui.dp(this, 12));
+        root.addView(title);
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.addView(tabBtn("Touchpad", "pad"), new LinearLayout.LayoutParams(0, dp(40), 1f));
-        nav.addView(tabBtn("PC Screen", "screen"), gapLp());
-        nav.addView(tabBtn("Deck", "deck"), gapLp());
+        tabPad = tabBtn("Touchpad", "pad");
+        tabScreen = tabBtn("PC Screen", "screen");
+        tabDeck = tabBtn("Deck", "deck");
+        nav.addView(tabPad, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f));
+        nav.addView(tabScreen, tabLp());
+        nav.addView(tabDeck, tabLp());
+        updateTabs();
         root.addView(nav);
 
         hintBanner = new TextView(this);
-        hintBanner.setTextColor(0xFFF59E0B);
-        hintBanner.setTextSize(12);
-        hintBanner.setPadding(0, dp(6), 0, dp(4));
-        root.addView(hintBanner);
+        hintBanner.setTextColor(Ui.DANGER);
+        hintBanner.setTextSize(12f);
+        hintBanner.setTypeface(Ui.weight(400));
+        hintBanner.setLineSpacing(0f, 1.45f);
+        hintBanner.setBackground(Ui.shape(this, Ui.DANGER_TINT, Ui.DANGER, Ui.RADIUS_CHIP, 1));
+        hintBanner.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        hintBanner.setVisibility(View.GONE);
+        hintBanner.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = Ui.dp(this, 8);
+        root.addView(hintBanner, hintLp);
 
         FrameLayout holder = new FrameLayout(this);
         panelPad = buildTouchpadPanel();
@@ -106,19 +125,29 @@ public class RemoteActivity extends Activity implements SensorEventListener {
         holder.addView(panelPad);
         holder.addView(panelScreen);
         holder.addView(panelDeck);
-        root.addView(holder, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams holderLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        holderLp.topMargin = Ui.dp(this, 8);
+        root.addView(holder, holderLp);
         return root;
     }
 
-    private LinearLayout.LayoutParams gapLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        lp.setMarginStart(dp(6));
+    private LinearLayout.LayoutParams tabLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+        lp.setMarginStart(Ui.dp(this, 8));
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams rowLp(float weight) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), weight);
+        lp.setMarginStart(Ui.dp(this, 8));
         return lp;
     }
 
     private Button tabBtn(String title, String mode) {
-        Button b = btn(title, 0xFF1A1E26);
+        Button b = Ui.button(this, title, Ui.STYLE_GHOST);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
         b.setOnClickListener(v -> {
             curMode = mode;
             panelPad.setVisibility("pad".equals(mode) ? View.VISIBLE : View.GONE);
@@ -132,8 +161,26 @@ public class RemoteActivity extends Activity implements SensorEventListener {
             if ("deck".equals(mode)) {
                 loadDeckTiles();
             }
+            updateTabs();
         });
         return b;
+    }
+
+    private void updateTabs() {
+        if (tabPad == null) return;
+        tabPad.setSelected("pad".equals(curMode));
+        tabScreen.setSelected("screen".equals(curMode));
+        tabDeck.setSelected("deck".equals(curMode));
+    }
+
+    private void setHint(String message) {
+        if (message == null || message.isEmpty()) {
+            hintBanner.setText("");
+            hintBanner.setVisibility(View.GONE);
+        } else {
+            hintBanner.setText(message);
+            hintBanner.setVisibility(View.VISIBLE);
+        }
     }
 
     private LinearLayout buildTouchpadPanel() {
@@ -142,58 +189,81 @@ public class RemoteActivity extends Activity implements SensorEventListener {
 
         TextView pad = new TextView(this);
         pad.setText("Touchpad\nDrag to move · Tap = Left click · 2-finger tap = Right click");
-        pad.setTextColor(0xFF8C95A6);
+        pad.setTextColor(Ui.TEXT_SECONDARY);
+        pad.setTextSize(13f);
+        pad.setTypeface(Ui.weight(400));
+        pad.setLineSpacing(Ui.dp(this, 2), 1.45f);
         pad.setGravity(Gravity.CENTER);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0xFF13161C);
-        gd.setStroke(dp(1), 0xFF262B36);
-        gd.setCornerRadius(dp(10));
-        pad.setBackground(gd);
-        pad.setOnTouchListener((v, ev) -> handlePadTouch(ev));
+        pad.setBackground(Ui.padBackground(this));
+        pad.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        pad.setClickable(true);
+        pad.setOnTouchListener((v, ev) -> {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                v.setPressed(true);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
+            }
+            boolean handled = handlePadTouch(ev);
+            if (!handled) {
+                v.setPressed(false);
+            }
+            return handled;
+        });
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        plp.topMargin = dp(8);
         box.addView(pad, plp);
 
         LinearLayout clicks = new LinearLayout(this);
-        clicks.setPadding(0, dp(8), 0, dp(6));
-        Button l = btn("Left", 0xFF1A1E26);
+        clicks.setOrientation(LinearLayout.HORIZONTAL);
+        clicks.setGravity(Gravity.CENTER_VERTICAL);
+        Button l = Ui.compactButton(this, "Left", Ui.STYLE_GHOST);
         l.setOnClickListener(v -> sendInput(jsonClick("left")));
-        Button m = btn("Mid", 0xFF1A1E26);
+        Button m = Ui.compactButton(this, "Mid", Ui.STYLE_GHOST);
         m.setOnClickListener(v -> sendInput(jsonClick("middle")));
-        Button r = btn("Right", 0xFF1A1E26);
+        Button r = Ui.compactButton(this, "Right", Ui.STYLE_GHOST);
         r.setOnClickListener(v -> sendInput(jsonClick("right")));
-        gyroBtn = btn(gyro == null ? "No Gyro" : "Air Mouse", 0xFF1A1E26);
+        gyroBtn = Ui.compactButton(this, gyro == null ? "No Gyro" : "Air Mouse", Ui.STYLE_GHOST);
         gyroBtn.setEnabled(gyro != null);
         gyroBtn.setOnClickListener(v -> toggleGyro());
-        clicks.addView(l, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        clicks.addView(m, gapLp());
-        clicks.addView(r, gapLp());
-        clicks.addView(gyroBtn, gapLp());
-        box.addView(clicks);
+        clicks.addView(l, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 0.85f));
+        clicks.addView(m, rowLp(0.85f));
+        clicks.addView(r, rowLp(0.85f));
+        clicks.addView(gyroBtn, rowLp(1.45f));
+        LinearLayout.LayoutParams clicksLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clicksLp.topMargin = Ui.dp(this, 8);
+        box.addView(clicks, clicksLp);
 
         LinearLayout pres = new LinearLayout(this);
-        pres.setPadding(0, 0, 0, dp(6));
-        Button prev = btn("Prev Slide", 0xFF1A1E26);
+        pres.setOrientation(LinearLayout.HORIZONTAL);
+        pres.setGravity(Gravity.CENTER_VERTICAL);
+        Button prev = Ui.compactButton(this, "Prev Slide", Ui.STYLE_GHOST);
         prev.setOnClickListener(v -> sendKey("Left"));
-        Button next = btn("Next Slide", 0xFF2563EB);
+        Button next = Ui.compactButton(this, "Next Slide", Ui.STYLE_GHOST);
         next.setOnClickListener(v -> sendKey("Right"));
-        Button f5 = btn("F5", 0xFF1A1E26);
+        Button f5 = Ui.compactButton(this, "F5", Ui.STYLE_GHOST);
         f5.setOnClickListener(v -> sendKey("F5"));
-        Button dictate = btn("Voice Type", 0xFF1A1E26);
+        Button dictate = Ui.compactButton(this, "Voice Type", Ui.STYLE_GHOST);
         dictate.setOnClickListener(v -> startVoiceDictation());
-        pres.addView(prev, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        pres.addView(next, gapLp());
-        pres.addView(f5, gapLp());
-        pres.addView(dictate, gapLp());
-        box.addView(pres);
+        pres.addView(prev, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1.15f));
+        pres.addView(next, rowLp(1.15f));
+        pres.addView(f5, rowLp(0.65f));
+        pres.addView(dictate, rowLp(1.25f));
+        LinearLayout.LayoutParams presLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        presLp.topMargin = Ui.dp(this, 8);
+        box.addView(pres, presLp);
 
         LinearLayout typeRow = new LinearLayout(this);
+        typeRow.setOrientation(LinearLayout.HORIZONTAL);
+        typeRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText typeBox = new EditText(this);
         typeBox.setHint("Type into PC...");
-        typeBox.setTextColor(0xFFF1F3F5);
-        typeBox.setHintTextColor(0xFF8C95A6);
-        Button send = btn("Send", 0xFF2563EB);
+        typeBox.setInputType(InputType.TYPE_CLASS_TEXT);
+        typeBox.setSingleLine(true);
+        Ui.styleField(typeBox);
+        Button send = Ui.compactButton(this, "Send", Ui.STYLE_PRIMARY);
         send.setOnClickListener(v -> {
             String t = typeBox.getText().toString();
             if (!t.isEmpty()) {
@@ -204,11 +274,14 @@ public class RemoteActivity extends Activity implements SensorEventListener {
                 }
             }
         });
-        typeRow.addView(typeBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(84), dp(42));
-        slp.setMarginStart(dp(6));
+        typeRow.addView(typeBox, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 44));
+        slp.setMarginStart(Ui.dp(this, 8));
         typeRow.addView(send, slp);
-        box.addView(typeRow);
+        LinearLayout.LayoutParams typeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        typeLp.topMargin = Ui.dp(this, 8);
+        box.addView(typeRow, typeLp);
         return box;
     }
 
@@ -217,7 +290,9 @@ public class RemoteActivity extends Activity implements SensorEventListener {
         box.setOrientation(LinearLayout.VERTICAL);
         pcScreenView = new ImageView(this);
         pcScreenView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        pcScreenView.setBackgroundColor(0xFF13161C);
+        pcScreenView.setBackground(Ui.cardBackground(this));
+        pcScreenView.setClipToOutline(true);
+        pcScreenView.setContentDescription("PC screen preview. Tap to click on the PC.");
         pcScreenView.setOnTouchListener((v, ev) -> {
             if (ev.getAction() == MotionEvent.ACTION_UP && v.getWidth() > 0 && v.getHeight() > 0) {
                 float nx = Math.max(0f, Math.min(1f, ev.getX() / v.getWidth()));
@@ -232,34 +307,21 @@ public class RemoteActivity extends Activity implements SensorEventListener {
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        lp.topMargin = dp(8);
         box.addView(pcScreenView, lp);
         return box;
     }
 
     private LinearLayout buildDeckPanel() {
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         deckGrid = new GridLayout(this);
         deckGrid.setColumnCount(2);
         sv.addView(deckGrid);
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(0, dp(8), 0, 0);
         wrap.addView(sv, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
         return wrap;
-    }
-
-    private Button btn(String label, int color) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(0xFFFFFFFF);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(color);
-        gd.setCornerRadius(dp(8));
-        b.setBackground(gd);
-        return b;
     }
 
     private boolean handlePadTouch(MotionEvent ev) {
@@ -336,9 +398,9 @@ public class RemoteActivity extends Activity implements SensorEventListener {
         io.execute(() -> {
             try {
                 Api.postJson(cfg, "/api/remote/input", payload);
-                runOnUiThread(() -> hintBanner.setText(""));
+                runOnUiThread(() -> setHint(""));
             } catch (Exception e) {
-                runOnUiThread(() -> hintBanner.setText(e.getMessage()));
+                runOnUiThread(() -> setHint(e.getMessage()));
             }
         });
     }
@@ -353,6 +415,7 @@ public class RemoteActivity extends Activity implements SensorEventListener {
             sensors.unregisterListener(this);
             gyroBtn.setText("Air Mouse");
         }
+        gyroBtn.setSelected(gyroOn);
     }
 
     @Override
@@ -409,7 +472,7 @@ public class RemoteActivity extends Activity implements SensorEventListener {
                         runOnUiThread(() -> pcScreenView.setImageBitmap(bmp));
                     }
                 } catch (Exception e) {
-                    runOnUiThread(() -> hintBanner.setText(e.getMessage()));
+                    runOnUiThread(() -> setHint(e.getMessage()));
                 }
                 SystemClock.sleep(550);
             }
@@ -435,8 +498,9 @@ public class RemoteActivity extends Activity implements SensorEventListener {
             if (t == null) continue;
             String id = t.optString("id", "");
             String label = t.optString("label", "Tile");
-            Button b = btn(label, 0xFF13161C);
-            b.setTypeface(Typeface.DEFAULT_BOLD);
+            Button b = Ui.button(this, label, Ui.STYLE_TILE);
+            b.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+            b.setMaxLines(2);
             b.setOnClickListener(v -> io.execute(() -> {
                 try {
                     Api.postJson(cfg, "/api/deck/press", new JSONObject().put("id", id));
@@ -446,9 +510,9 @@ public class RemoteActivity extends Activity implements SensorEventListener {
             }));
             GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
             glp.width = 0;
-            glp.height = dp(68);
+            glp.height = Ui.dp(this, 72);
             glp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            glp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            glp.setMargins(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
             deckGrid.addView(b, glp);
         }
     }
@@ -475,9 +539,5 @@ public class RemoteActivity extends Activity implements SensorEventListener {
         if (sensors != null) sensors.unregisterListener(this);
         io.shutdownNow();
         super.onDestroy();
-    }
-
-    private int dp(int n) {
-        return Math.round(n * getResources().getDisplayMetrics().density);
     }
 }

@@ -22,6 +22,7 @@ pub enum Slot {
     Thread,
     Doctor,
     Photos,
+    Timeline,
 }
 
 enum Job {
@@ -53,6 +54,7 @@ pub struct Data {
     pub thread: Value,
     pub doctor: Value,
     pub photos: Value,
+    pub timeline: Value,
     pub thumbs: HashMap<String, Result<ColorImage, String>>,
     pub loaded: bool,
 }
@@ -69,6 +71,7 @@ impl Default for Data {
             thread: Value::Null,
             doctor: Value::Null,
             photos: Value::Null,
+            timeline: Value::Null,
             thumbs: HashMap::new(),
             loaded: false,
         }
@@ -90,6 +93,7 @@ impl Data {
             Slot::Thread => self.thread = value,
             Slot::Doctor => self.doctor = value,
             Slot::Photos => self.photos = value,
+            Slot::Timeline => self.timeline = value,
         }
     }
 }

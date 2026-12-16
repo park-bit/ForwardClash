@@ -3,8 +3,6 @@ package dev.forwardclash.sync;
 import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,6 +10,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -50,44 +50,49 @@ public class VoiceRecorderActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.styleWindow(this);
         cfg = new Config(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(0xFF0B0D10);
-        int pad = dp(24);
-        root.setPadding(pad, pad, pad, pad);
+        root.setBackgroundColor(Ui.BASE);
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24));
 
-        TextView title = new TextView(this);
-        title.setText("Voice Recorder");
-        title.setTextColor(0xFFF1F3F5);
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView title = Ui.title(this, "Voice Recorder");
         root.addView(title);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.cardBackground(this));
+        int cardPad = Ui.dp(this, 16);
+        card.setPadding(cardPad, cardPad, cardPad, cardPad);
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.topMargin = Ui.dp(this, 16);
+        root.addView(card, cardParams);
 
         clockTxt = new TextView(this);
         clockTxt.setText("00:00");
-        clockTxt.setTextColor(0xFFF1F3F5);
-        clockTxt.setTextSize(42);
-        clockTxt.setPadding(0, dp(22), 0, dp(10));
-        root.addView(clockTxt);
+        clockTxt.setTextColor(Ui.TEXT);
+        clockTxt.setTextSize(24f);
+        clockTxt.setTypeface(Ui.weight(600));
+        clockTxt.setFontFeatureSettings("tnum");
+        clockTxt.setGravity(Gravity.CENTER);
+        clockTxt.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        card.addView(clockTxt);
 
-        stateTxt = new TextView(this);
-        stateTxt.setText("Tap Start Recording to send an M4A voice note to your PC.");
-        stateTxt.setTextColor(0xFF8C95A6);
+        stateTxt = Ui.body(this, "Tap Start Recording to send an M4A voice note to your PC.");
+        stateTxt.setTextColor(Ui.TEXT_SECONDARY);
         stateTxt.setGravity(Gravity.CENTER);
-        stateTxt.setPadding(0, 0, 0, dp(24));
-        root.addView(stateTxt);
+        stateTxt.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 24));
+        stateTxt.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        card.addView(stateTxt);
 
-        recordBtn = new Button(this);
-        recordBtn.setText("Start Recording");
-        recordBtn.setAllCaps(false);
-        recordBtn.setTextColor(0xFFFFFFFF);
-        recordBtn.setPadding(dp(28), dp(14), dp(28), dp(14));
-        styleButton(recordBtn, 0xFF2563EB);
+        recordBtn = Ui.button(this, "Start Recording", Ui.STYLE_PRIMARY);
+        recordBtn.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
         recordBtn.setOnClickListener(v -> toggleRecord());
-        root.addView(recordBtn);
+        card.addView(recordBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
 
         setContentView(root);
 
@@ -96,13 +101,6 @@ public class VoiceRecorderActivity extends Activity {
         } else {
             startRec();
         }
-    }
-
-    private void styleButton(Button b, int color) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(color);
-        gd.setCornerRadius(dp(10));
-        b.setBackground(gd);
     }
 
     @Override
@@ -139,10 +137,12 @@ public class VoiceRecorderActivity extends Activity {
             startedAt = SystemClock.elapsedRealtime();
             recording = true;
             recordBtn.setText("Stop & Send to PC");
-            styleButton(recordBtn, 0xFFEF4444);
+            Ui.setButtonKind(recordBtn, Ui.STYLE_DANGER);
+            stateTxt.setTextColor(Ui.WARN);
             stateTxt.setText("Recording audio...");
             timer.post(tick);
         } catch (Exception e) {
+            stateTxt.setTextColor(Ui.DANGER);
             stateTxt.setText("Cannot start mic: " + e.getMessage());
         }
     }
@@ -160,6 +160,7 @@ public class VoiceRecorderActivity extends Activity {
             recorder = null;
         }
         recordBtn.setEnabled(false);
+        stateTxt.setTextColor(Ui.TEXT_SECONDARY);
         stateTxt.setText("Uploading voice note...");
         new Thread(() -> {
             try (FileInputStream in = new FileInputStream(outFile);
@@ -176,8 +177,9 @@ public class VoiceRecorderActivity extends Activity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     recordBtn.setEnabled(true);
-                    styleButton(recordBtn, 0xFF2563EB);
+                    Ui.setButtonKind(recordBtn, Ui.STYLE_PRIMARY);
                     recordBtn.setText("Retry Upload");
+                    stateTxt.setTextColor(Ui.DANGER);
                     stateTxt.setText("Upload failed: " + e.getMessage());
                 });
             }
@@ -195,9 +197,5 @@ public class VoiceRecorderActivity extends Activity {
             }
         }
         super.onDestroy();
-    }
-
-    private int dp(int n) {
-        return Math.round(n * getResources().getDisplayMetrics().density);
     }
 }

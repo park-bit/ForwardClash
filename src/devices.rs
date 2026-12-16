@@ -49,16 +49,6 @@ impl DeviceView {
             "transport": self.transport,
         })
     }
-
-    pub fn display_label(&self) -> String {
-        if self.pending_pair_id.is_some() && !self.paired {
-            format!("{} - Tap to connect", self.name)
-        } else if self.paired {
-            format!("{} - Connected", self.name)
-        } else {
-            format!("{} - {}", self.name, self.transport)
-        }
-    }
 }
 
 #[derive(Clone)]

@@ -366,6 +366,24 @@
               </div>
             </article>
 
+            <!-- PAIRING QR -->
+            <article class="bento-card" data-card-id="pair" data-title="Pairing QR">
+              <div class="card-head">
+                <h3>Pairing QR</h3>
+                <div class="btn-row">
+                  <button id="pairCopyLinkBtn" class="ghost sm" type="button">Copy link</button>
+                  <button type="button" class="ghost xs card-hide-btn">Hide</button>
+                </div>
+              </div>
+              <div class="pair-qr-row">
+                <div id="pairQrBox" class="pair-qr" aria-label="Pairing QR code"></div>
+                <div class="pair-qr-info grow">
+                  <span class="hint">Scan with the phone camera to open ForwardClash, or select a phone below to connect.</span>
+                  <a id="pairUrlLink" class="pair-url" href="#" target="_blank" rel="noopener"></a>
+                </div>
+              </div>
+            </article>
+
             <!-- CONTINUITY CAMERA & WEBCAM -->
             <div class="duo-row" data-card-id="camera" data-title="Continuity Camera">
               <div class="mini-card">
@@ -442,12 +460,17 @@
         <div class="split-win">
           <div class="col-list">
             <div class="col-head">
-              <div class="chips" id="notifModeChips">
-                <button id="nfAll" class="chip on" type="button">All</button>
-                <button id="nfMsg" class="chip" type="button">Messages</button>
-                <button id="nfCode" class="chip" type="button">Codes</button>
-                <button id="notifModeActive" class="chip on" type="button">Active</button>
-                <button id="notifModeHist" class="chip" type="button">History</button>
+              <div class="row-between wrap">
+                <div class="chips" id="notifModeChips">
+                  <button id="nfAll" class="chip on" type="button">All</button>
+                  <button id="nfMsg" class="chip" type="button">Messages</button>
+                  <button id="nfCode" class="chip" type="button">Codes</button>
+                  <button id="notifModeActive" class="chip on" type="button">Active</button>
+                  <button id="notifModeHist" class="chip" type="button">History</button>
+                </div>
+                <button id="notifOpenTimelineBtn" class="ghost sm" type="button" title="Open activity timeline" aria-label="Open timeline">
+                  <svg><use href="#i-clock"/></svg><span>Timeline</span>
+                </button>
               </div>
               <div id="notifAppFilters" class="chips"></div>
               <div class="inline-form">
@@ -625,12 +648,24 @@
                   <progress id="bar" max="1" value="0"></progress>
                 </div>
                 <div class="divider"></div>
-                <div class="card-head"><h3>Staged for phone</h3><button id="refreshFilesBtn" class="ghost sm" type="button">Refresh</button></div>
+                <div class="card-head">
+                  <h3>Staged for phone</h3>
+                  <div class="btn-row">
+                    <button id="openSendFolderBtn" class="ghost sm" type="button">Open send folder</button>
+                    <button id="refreshFilesBtn" class="ghost sm" type="button">Refresh</button>
+                  </div>
+                </div>
                 <div id="outboxList" class="dev-list"></div>
               </article>
 
               <article class="bento-card">
-                <div class="card-head"><h3>Received from phone</h3><span id="inboxDirLabel" class="hint"></span></div>
+                <div class="card-head">
+                  <h3>Received from phone</h3>
+                  <div class="btn-row">
+                    <span id="inboxDirLabel" class="hint"></span>
+                    <button id="openInboxFolderBtn" class="ghost sm" type="button">Open received folder</button>
+                  </div>
+                </div>
                 <div id="inboxList" class="dev-list"></div>
               </article>
             </div>
@@ -916,6 +951,17 @@
                 <button id="runDoctorBtn" class="primary sm" type="button">Run Doctor</button>
               </div>
               <div id="doctorChecks" class="stack"></div>
+              <article class="bento-card">
+                <div class="card-head">
+                  <h3>Windows startup</h3>
+                  <span class="hint">Starts minimized to the tray</span>
+                </div>
+                <label class="toggle-line">
+                  <span>Run ForwardClash when Windows starts</span>
+                  <input id="pStartWithWindows" type="checkbox">
+                </label>
+                <p id="startupHint" class="hint">ForwardClash starts minimized to the tray when you sign in to Windows.</p>
+              </article>
             </div>
 
             <!-- PERMISSIONS -->
@@ -1030,7 +1076,7 @@
       <div class="row-gap"><span class="brand-badge sm"><svg><use href="#i-mark"/></svg></span><h3>Connect device</h3></div>
       <button id="closePairModal" class="icon-btn sm" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button>
     </div>
-    <p id="authHint" class="hint">Approve the pairing request from the tray popup, or enter a 32-char token below.</p>
+    <p id="authHint" class="hint">Approve the request on the host ForwardClash hub, or enter a 32-char token below.</p>
     <label class="field">Device label<input id="devName" type="text" maxlength="48" placeholder="Phone"></label>
     <div id="pairHost" class="chip"></div>
     <button id="reqPairBtn" class="primary" type="button">Request approval</button>

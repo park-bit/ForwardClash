@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fc_base">#FF0B0D10</color>
+    <color name="fc_surface">#FF13161C</color>
+    <color name="fc_raised">#FF262B36</color>
+    <color name="fc_hairline">#14FFFFFF</color>
+    <color name="fc_text">#FFE8EFF3</color>
+    <color name="fc_text_secondary">#FFAEBAC4</color>
+    <color name="fc_text_muted">#FF99A8B3</color>
+    <color name="fc_accent">#FFE7A6C4</color>
+    <color name="fc_accent_hover">#FFF3C9DC</color>
+    <color name="fc_accent_strong">#FFB45C7E</color>
+    <color name="fc_accent_ink">#FF2B1119</color>
+    <color name="fc_danger">#FFE4776B</color>
+    <color name="fc_warn">#FFE2B36A</color>
+</resources>

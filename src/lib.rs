@@ -303,6 +303,8 @@ fn handle(app: &App, mut req: Request) {
                 (Method::Post, "/api/clip/files/stage") => clip::stage_copied_files(app),
                 (Method::Get, "/api/files") => files::list(app),
                 (Method::Get, "/api/files/all") => files::list_all(app),
+                (Method::Post, "/api/files/open") => hub::open_files_folder(app, &mut req),
+                (Method::Get, "/api/pair/info") => hub::pair_info(app),
                 (Method::Get, "/api/download") => files::download(app, &url),
                 (Method::Post, "/api/upload") => files::upload(app, &mut req, &url),
                 (Method::Post, "/api/outbox/stage") => files::stage_outbox(app, &mut req),
@@ -324,6 +326,8 @@ fn handle(app: &App, mut req: Request) {
                 (Method::Get, "/api/overview") => hub::overview(app),
                 (Method::Get, "/api/prefs") => hub::get_prefs(app),
                 (Method::Post, "/api/prefs") => hub::set_prefs(app, &mut req),
+                (Method::Get, "/api/startup") => hub::get_startup(app),
+                (Method::Post, "/api/startup") => hub::set_startup(app, &mut req),
                 (Method::Get, "/api/permissions") => hub::get_permissions(app),
                 (Method::Post, "/api/permissions") => hub::set_permissions(app, &mut req),
                 (Method::Post, "/api/handoff") => hub::handoff(app, &mut req),
@@ -623,8 +627,8 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     #[cfg(windows)]
     {
         tray::ensure_default_startup(&app.data_dir);
-        devices::spawn(app.clone(), tray::notify_devices_changed);
-        tray::spawn(app.clone(), url.clone());
+        devices::spawn(app.clone(), || {});
+        tray::spawn(app.clone());
     }
     #[cfg(not(windows))]
     devices::spawn(app.clone(), || {});

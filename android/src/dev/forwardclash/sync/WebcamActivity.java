@@ -63,18 +63,19 @@ public class WebcamActivity extends Activity {
         active = this;
         cfg = new Config(this);
 
+        Ui.styleWindow(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0B0D10);
-        int pad = dp(14);
-        root.setPadding(pad, dp(16), pad, pad);
+        root.setBackgroundColor(Ui.BASE);
+        int pad = dp(16);
+        root.setPadding(pad, dp(20), pad, pad);
 
-        TextView head = new TextView(this);
-        head.setText("Phone Webcam Stream (Live to PC)");
-        head.setTextColor(0xFFF1F3F5);
-        head.setTextSize(17);
-        head.setPadding(0, 0, 0, dp(8));
+        TextView head = Ui.title(this, "Phone Webcam Stream");
         root.addView(head);
+
+        TextView sub = Ui.caption(this, "Live to PC");
+        sub.setPadding(0, dp(4), 0, dp(12));
+        root.addView(sub);
 
         textureView = new TextureView(this);
         root.addView(textureView, new LinearLayout.LayoutParams(
@@ -85,25 +86,17 @@ public class WebcamActivity extends Activity {
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(0, dp(10), 0, 0);
 
-        Button flip = new Button(this);
-        flip.setText("Switch Lens");
-        flip.setAllCaps(false);
-        flip.setBackgroundColor(0xFF1A1E26);
-        flip.setTextColor(0xFFF1F3F5);
+        Button flip = Ui.button(this, "Switch Lens", Ui.STYLE_GHOST);
         flip.setOnClickListener(v -> {
             useFront = !useFront;
             closeCamera();
             openCamera();
         });
-        bar.addView(flip, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        bar.addView(flip, new LinearLayout.LayoutParams(0, Ui.dp(this, Ui.TOUCH), 1f));
 
-        Button stop = new Button(this);
-        stop.setText("Stop Webcam");
-        stop.setAllCaps(false);
-        stop.setBackgroundColor(0xFFEF4444);
-        stop.setTextColor(0xFFFFFFFF);
+        Button stop = Ui.button(this, "Stop Webcam", Ui.STYLE_DANGER);
         stop.setOnClickListener(v -> finish());
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, Ui.dp(this, Ui.TOUCH), 1f);
         slp.setMarginStart(dp(10));
         bar.addView(stop, slp);
 

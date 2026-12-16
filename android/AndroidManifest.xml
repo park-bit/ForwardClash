@@ -40,7 +40,7 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/ForwardClashTheme"
         android:usesCleartextTraffic="true">
 
         <activity

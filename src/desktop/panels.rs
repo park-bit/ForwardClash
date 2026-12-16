@@ -114,6 +114,8 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
             let mut ring = false;
             let mut mirror = false;
             let mut use_device: Option<String> = None;
+            let mut disconnect: Option<String> = None;
+            let mut remove: Option<String> = None;
             for device in list {
                 let id = as_str(device, "id").to_string();
                 let name = as_str(device, "name");
@@ -144,6 +146,14 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                                     });
                                 });
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if pill_button(ui, "Remove", PillKind::Ghost).clicked() {
+                                        remove = Some(id.clone());
+                                    }
+                                    if paired
+                                        && pill_button(ui, "Disconnect", PillKind::Ghost).clicked()
+                                    {
+                                        disconnect = Some(id.clone());
+                                    }
                                     if paired {
                                         if pill_button(ui, "Mirror", PillKind::Ghost).clicked() {
                                             mirror = true;
@@ -194,6 +204,22 @@ pub fn home(app: &mut Desktop, ui: &mut egui::Ui) {
                     serde_json::json!({ "id": id }),
                 );
                 app.api.notify("Connecting");
+            }
+            if let Some(id) = disconnect {
+                app.api.post(
+                    Slot::Devices,
+                    "/api/devices/disconnect",
+                    serde_json::json!({ "id": id }),
+                );
+                app.api.notify("Disconnected");
+            }
+            if let Some(id) = remove {
+                app.api.post(
+                    Slot::Devices,
+                    "/api/devices/remove",
+                    serde_json::json!({ "id": id }),
+                );
+                app.api.notify("Removed");
             }
             if ring {
                 app.ring_phone();
@@ -871,6 +897,7 @@ pub fn alerts(app: &mut Desktop, ui: &mut egui::Ui) {
     let snapshot = app.api.data.overview["notifications"].clone();
     let active = as_array(&snapshot, "active").to_vec();
     let history = as_array(&snapshot, "history").to_vec();
+    let timeline = as_array(&app.api.data.timeline, "items").to_vec();
     let otp = as_str(&snapshot["latestOtp"], "code").to_string();
     let mut dismiss: Option<(String, String)> = None;
     let mut act: Option<(String, String, i64)> = None;
@@ -975,12 +1002,39 @@ pub fn alerts(app: &mut Desktop, ui: &mut egui::Ui) {
             }
             ScrollArea::vertical()
                 .id_salt("alerts-history")
-                .max_height(500.0)
+                .max_height(260.0)
                 .show(ui, |ui| {
                     for item in history.iter().take(40) {
                         let name = as_str(item, "app");
                         let title = as_str(item, "title");
                         text(ui, &format!("{name}  {title}"), 11.5, TEXT_MUTED);
+                        ui.add_space(3.0);
+                    }
+                });
+            ui.add_space(8.0);
+            separator(ui);
+            ui.add_space(8.0);
+            section(ui, "Timeline");
+            if timeline.is_empty() {
+                empty_state(
+                    ui,
+                    "No activity yet",
+                    "Clipboard, files, calls and mirror events collect here.",
+                );
+            }
+            ScrollArea::vertical()
+                .id_salt("alerts-timeline")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    for item in timeline.iter().take(30) {
+                        let title = as_str(item, "title");
+                        let detail = as_str(item, "detail");
+                        let line = if detail.is_empty() {
+                            title.to_string()
+                        } else {
+                            format!("{title}  {detail}")
+                        };
+                        text(ui, &line, 11.5, TEXT_MUTED);
                         ui.add_space(3.0);
                     }
                 });
@@ -1048,7 +1102,6 @@ pub fn settings(app: &mut Desktop, ui: &mut egui::Ui) {
                 ("syncPasswords", "Sync passwords"),
                 ("incognitoClipboard", "Incognito clipboard"),
                 ("allowPcFiles", "Allow phone file access"),
-                ("autoStart", "Start with Windows"),
             ];
             for (key, label) in labels {
                 if prefs.get(key).is_none() {
@@ -1080,6 +1133,36 @@ pub fn settings(app: &mut Desktop, ui: &mut egui::Ui) {
                 });
                 ui.add_space(3.0);
             }
+            ui.add_space(12.0);
+            separator(ui);
+            ui.add_space(10.0);
+            section(ui, "Windows startup");
+            let startup_on = crate::tray::is_startup_enabled();
+            ui.horizontal(|ui| {
+                text(ui, "Run on Windows startup", 12.0, TEXT_DIM);
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pill_button(
+                        ui,
+                        if startup_on { "On" } else { "Off" },
+                        if startup_on {
+                            PillKind::Primary
+                        } else {
+                            PillKind::Ghost
+                        },
+                    )
+                    .clicked()
+                    {
+                        match crate::tray::set_startup_enabled(!startup_on) {
+                            Ok(()) => app.api.notify(if startup_on {
+                                "Startup disabled"
+                            } else {
+                                "Startup enabled"
+                            }),
+                            Err(err) => app.api.notify(format!("Startup: {err}")),
+                        }
+                    }
+                });
+            });
         });
 
         card(&mut cols[1], SURFACE, |ui| {

@@ -10,16 +10,15 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -42,19 +41,14 @@ import java.nio.charset.StandardCharsets;
 
 /** One-time setup screen. After saving, sync runs entirely in the background. */
 public class SetupActivity extends Activity {
-    private static final int COLOR_BG = 0xFF0B0D10;
-    private static final int COLOR_CARD = 0xFF13161C;
-    private static final int COLOR_SURFACE = 0xFF1A1E26;
-    private static final int COLOR_BORDER = 0xFF262B36;
-    private static final int COLOR_TEXT = 0xFFF1F3F5;
-    private static final int COLOR_MUTED = 0xFF8C95A6;
-    private static final int COLOR_ACCENT = 0xFF2563EB;
-
     private Config cfg;
     private EditText hostField;
     private EditText portField;
     private EditText tokenField;
     private EditText testField;
+    private TextView hostError;
+    private TextView portError;
+    private TextView tokenError;
     private CheckBox clipToggle;
     private CheckBox fileToggle;
     private CheckBox mediaToggle;
@@ -91,8 +85,7 @@ public class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(COLOR_BG);
-        getWindow().setNavigationBarColor(COLOR_BG);
+        Ui.styleWindow(this);
         cfg = new Config(this);
         setContentView(buildUi());
         fillFromConfig();
@@ -152,46 +145,37 @@ public class SetupActivity extends Activity {
 
     private View buildUi() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(COLOR_BG);
+        scroll.setBackgroundColor(Ui.BASE);
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(COLOR_BG);
-        int pad = dp(18);
-        root.setPadding(pad, dp(22), pad, dp(28));
+        root.setBackgroundColor(Ui.BASE);
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 32));
         scroll.addView(root);
 
-        TextView title = new TextView(this);
-        title.setText("ForwardClash");
-        title.setTextColor(COLOR_TEXT);
-        title.setTextSize(23);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView title = Ui.title(this, "ForwardClash");
         root.addView(title);
 
-        TextView intro = new TextView(this);
-        intro.setText("Background clipboard, file sync, and camera uploads with your PC.");
-        intro.setTextColor(COLOR_MUTED);
-        intro.setTextSize(13);
-        intro.setLineSpacing(dp(2), 1.0f);
-        intro.setPadding(0, dp(6), 0, dp(16));
+        TextView intro = Ui.body(this, "Background clipboard, file sync, and camera uploads with your PC.");
+        intro.setTextColor(Ui.TEXT_SECONDARY);
+        intro.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 16));
         root.addView(intro);
 
         LinearLayout pairCard = card(root, "Quick connect");
-        connectionView = new TextView(this);
-        connectionView.setTextColor(COLOR_TEXT);
-        connectionView.setTextSize(15);
+        connectionView = Ui.body(this, "");
+        connectionView.setTypeface(Ui.weight(500));
+        connectionView.setPadding(0, 0, 0, Ui.dp(this, 12));
         pairCard.addView(connectionView);
-        pairHintView = new TextView(this);
-        pairHintView.setText("Finding ForwardClash on your Wi-Fi...");
-        pairHintView.setTextColor(COLOR_TEXT);
-        pairHintView.setTextSize(13);
-        pairHintView.setLineSpacing(dp(2), 1.0f);
-        pairHintView.setBackground(box(COLOR_SURFACE, COLOR_BORDER, dp(6)));
-        pairHintView.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        pairHintView = Ui.body(this, "Finding ForwardClash on your Wi-Fi...");
+        pairHintView.setTextColor(Ui.TEXT_SECONDARY);
+        pairHintView.setBackground(Ui.raisedBackground(this));
+        pairHintView.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintParams.bottomMargin = dp(10);
+        hintParams.bottomMargin = Ui.dp(this, 12);
         pairCard.addView(pairHintView, hintParams);
 
         Button findPc = button(pairCard, "Find PC on Wi-Fi", true, 0);
@@ -201,7 +185,7 @@ public class SetupActivity extends Activity {
         Button remoteBtn = button(actionsCard, "Remote Control, Air Mouse, PC Screen & Deck", true, 0);
         remoteBtn.setOnClickListener(v -> startActivity(new Intent(this, RemoteActivity.class)));
 
-        Button webHubBtn = button(actionsCard, "Open Full Web Dashboard in Browser", false, dp(8));
+        Button webHubBtn = button(actionsCard, "Open Full Web Dashboard in Browser", false, Ui.dp(this, 8));
         webHubBtn.setOnClickListener(v -> {
             if (!cfg.configured()) {
                 Toast.makeText(this, "Connect to a PC first", Toast.LENGTH_SHORT).show();
@@ -210,25 +194,28 @@ public class SetupActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cfg.base() + "/#" + cfg.token())));
         });
 
-        Button pickBtn = button(actionsCard, "Send Files to PC", false, dp(8));
+        Button pickBtn = button(actionsCard, "Send Files to PC", false, Ui.dp(this, 8));
         pickBtn.setOnClickListener(v -> startActivity(new Intent(this, PickFilesActivity.class)));
 
-        Button camPhotoBtn = button(actionsCard, "Take Photo for PC Clipboard", false, dp(8));
+        Button camPhotoBtn = button(actionsCard, "Take Photo for PC Clipboard", false, Ui.dp(this, 8));
         camPhotoBtn.setOnClickListener(v -> startActivity(new Intent(this, ContinuityCameraActivity.class).putExtra("mode", "photo")));
 
-        Button camScanBtn = button(actionsCard, "Scan Document (B&W Perspective)", false, dp(8));
+        Button camScanBtn = button(actionsCard, "Scan Document (B&W Perspective)", false, Ui.dp(this, 8));
         camScanBtn.setOnClickListener(v -> startActivity(new Intent(this, ContinuityCameraActivity.class).putExtra("mode", "scan")));
 
-        Button voiceBtn = button(actionsCard, "Record Voice Note to PC", false, dp(8));
+        Button voiceBtn = button(actionsCard, "Record Voice Note to PC", false, Ui.dp(this, 8));
         voiceBtn.setOnClickListener(v -> startActivity(new Intent(this, VoiceRecorderActivity.class)));
 
-        Button webcamBtn = button(actionsCard, "Start Phone Webcam Stream", false, dp(8));
+        Button webcamBtn = button(actionsCard, "Start Phone Webcam Stream", false, Ui.dp(this, 8));
         webcamBtn.setOnClickListener(v -> startActivity(new Intent(this, WebcamActivity.class)));
 
         LinearLayout connCard = card(root, "Connection & features");
         hostField = field(connCard, "PC address", "auto-detected on Wi-Fi", InputType.TYPE_CLASS_TEXT);
+        hostError = errorSlot(connCard, hostField);
         portField = field(connCard, "Port", "8765", InputType.TYPE_CLASS_NUMBER);
+        portError = errorSlot(connCard, portField);
         tokenField = field(connCard, "Pairing token (auto-filled when you click this phone on PC)", "optional if auto-paired", InputType.TYPE_CLASS_TEXT);
+        tokenError = errorSlot(connCard, tokenField);
 
         clipToggle = check(connCard, "Clipboard both ways");
         fileToggle = check(connCard, "Save new PC files to Download/ForwardClash");
@@ -247,52 +234,49 @@ public class SetupActivity extends Activity {
         a11yToggle = check(connCard,
                 "Keep accessibility bridge alive (typing on phone; blocks UPI apps)");
 
-        Button save = button(connCard, "Save and start", !cfg.configured() ? false : true, dp(14));
+        Button save = button(connCard, "Save and start", true, Ui.dp(this, 16));
         save.setOnClickListener(v -> save(true));
 
         LinearLayout statusCard = card(root, "Status & permissions");
-        statusView = new TextView(this);
-        statusView.setTextColor(COLOR_TEXT);
-        statusView.setTextSize(13);
-        statusView.setLineSpacing(dp(2), 1.0f);
-        statusView.setBackground(box(COLOR_SURFACE, COLOR_BORDER, dp(6)));
-        statusView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        statusView = Ui.body(this, "");
+        statusView.setBackground(Ui.raisedBackground(this));
+        statusView.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusParams.bottomMargin = dp(10);
+        statusParams.bottomMargin = Ui.dp(this, 12);
         statusCard.addView(statusView, statusParams);
 
-        Button refresh = button(statusCard, "Refresh status", false, dp(8));
+        Button refresh = button(statusCard, "Refresh status", false, Ui.dp(this, 8));
         refresh.setOnClickListener(v -> {
             refreshStatus();
             Toast.makeText(this, "Status refreshed", Toast.LENGTH_SHORT).show();
         });
 
-        Button accessibility = button(statusCard, "Enable clipboard bridge", false, dp(8));
+        Button accessibility = button(statusCard, "Enable clipboard bridge", false, Ui.dp(this, 8));
         accessibility.setOnClickListener(v -> openAccessibilitySettings());
 
-        Button battery = button(statusCard, "Allow background (battery)", false, dp(8));
+        Button battery = button(statusCard, "Allow background (battery)", false, Ui.dp(this, 8));
         battery.setOnClickListener(v -> requestBatteryExemption());
 
-        Button mirrorTile = button(statusCard, "Add Screen mirror to notification tray", false, dp(8));
+        Button mirrorTile = button(statusCard, "Add Screen mirror to notification tray", false, Ui.dp(this, 8));
         mirrorTile.setOnClickListener(v -> requestTile(
                 new ComponentName(this, MirrorTileService.class), "Screen mirror", R.drawable.ic_mirror));
 
-        Button sendTile = button(statusCard, "Add Send files to notification tray", false, dp(8));
+        Button sendTile = button(statusCard, "Add Send files to notification tray", false, Ui.dp(this, 8));
         sendTile.setOnClickListener(v -> requestTile(
                 new ComponentName(this, SendFilesTileService.class), "Send files", R.drawable.ic_send_tile));
 
-        Button clipTile = button(statusCard, "Add Send clipboard to notification tray", false, dp(8));
+        Button clipTile = button(statusCard, "Add Send clipboard to notification tray", false, Ui.dp(this, 8));
         clipTile.setOnClickListener(v -> requestTile(
                 new ComponentName(this, SendClipboardTileService.class), "Send clipboard", R.drawable.ic_clip_tile));
 
-        Button notifListener = button(statusCard, "Allow Notification Mirror & Media Controls", false, dp(8));
+        Button notifListener = button(statusCard, "Allow Notification Mirror & Media Controls", false, Ui.dp(this, 8));
         notifListener.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
 
-        Button mediaPerms = button(statusCard, "Allow photo and video access", false, dp(8));
+        Button mediaPerms = button(statusCard, "Allow photo and video access", false, Ui.dp(this, 8));
         mediaPerms.setOnClickListener(v -> requestMediaPermissions());
 
-        Button commPerms = button(statusCard, "Allow SMS, Call Log & Contacts permissions", false, dp(8));
+        Button commPerms = button(statusCard, "Allow SMS, Call Log & Contacts permissions", false, Ui.dp(this, 8));
         commPerms.setOnClickListener(v -> requestPermissions(new String[]{
                 android.Manifest.permission.READ_SMS,
                 android.Manifest.permission.SEND_SMS,
@@ -304,7 +288,7 @@ public class SetupActivity extends Activity {
                 android.Manifest.permission.READ_CONTACTS
         }, 2));
 
-        Button allFilesBtn = button(statusCard, "Allow All Files access (for PC Storage Browser)", false, dp(8));
+        Button allFilesBtn = button(statusCard, "Allow All Files access (for PC Storage Browser)", false, Ui.dp(this, 8));
         allFilesBtn.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 try {
@@ -317,7 +301,7 @@ public class SetupActivity extends Activity {
             startActivity(new Intent(Settings.ACTION_SETTINGS));
         });
 
-        Button dndBtn = button(statusCard, "Allow Do Not Disturb & Brightness toggles", false, dp(8));
+        Button dndBtn = button(statusCard, "Allow Do Not Disturb & Brightness toggles", false, Ui.dp(this, 8));
         dndBtn.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
@@ -325,14 +309,14 @@ public class SetupActivity extends Activity {
             }
         });
 
-        Button notifSettings = button(statusCard, "Notification settings (keep sync notice on)", false, dp(8));
+        Button notifSettings = button(statusCard, "Notification settings (keep sync notice on)", false, Ui.dp(this, 8));
         notifSettings.setOnClickListener(v -> openNotificationSettings());
 
         LinearLayout testCard = card(root, "Test");
         testField = field(testCard, "Test text", "hello from the phone", InputType.TYPE_CLASS_TEXT);
         testField.setText("hello from the phone");
 
-        Button setTest = button(testCard, "Copy test text on the phone", false, dp(10));
+        Button setTest = button(testCard, "Copy test text on the phone", false, Ui.dp(this, 12));
         setTest.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             String text = testField.getText().toString();
@@ -346,10 +330,9 @@ public class SetupActivity extends Activity {
             refreshStatus();
         });
 
-        clipboardView = new TextView(this);
-        clipboardView.setTextColor(COLOR_MUTED);
-        clipboardView.setTextSize(13);
-        clipboardView.setPadding(0, dp(10), 0, 0);
+        clipboardView = Ui.body(this, "");
+        clipboardView.setTextColor(Ui.TEXT_SECONDARY);
+        clipboardView.setPadding(0, Ui.dp(this, 12), 0, 0);
         clipboardView.setTextIsSelectable(true);
         testCard.addView(clipboardView);
 
@@ -359,95 +342,77 @@ public class SetupActivity extends Activity {
     private LinearLayout card(LinearLayout root, String heading) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(box(COLOR_CARD, COLOR_BORDER, dp(8)));
-        int pad = dp(14);
+        panel.setBackground(Ui.cardBackground(this));
+        int pad = Ui.dp(this, 16);
         panel.setPadding(pad, pad, pad, pad);
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(12);
+        params.bottomMargin = Ui.dp(this, 14);
         root.addView(panel, params);
 
-        TextView label = new TextView(this);
-        label.setText(heading.toUpperCase());
-        label.setTextColor(COLOR_MUTED);
-        label.setTextSize(11);
-        label.setLetterSpacing(0.06f);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
-        label.setPadding(0, 0, 0, dp(8));
+        TextView label = Ui.heading(this, heading);
+        label.setPadding(0, 0, 0, Ui.dp(this, 12));
         panel.addView(label);
         return panel;
     }
 
     private EditText field(LinearLayout parent, String label, String hint, int inputType) {
-        TextView caption = new TextView(this);
-        caption.setText(label);
-        caption.setTextColor(COLOR_MUTED);
-        caption.setTextSize(12);
-        caption.setPadding(0, dp(8), 0, dp(4));
+        TextView caption = Ui.label(this, label);
+        caption.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         parent.addView(caption);
 
         EditText input = new EditText(this);
         input.setHint(hint);
-        input.setHintTextColor(COLOR_MUTED);
-        input.setTextColor(COLOR_TEXT);
-        input.setTextSize(14);
-        input.setSingleLine(true);
         input.setInputType(inputType);
-        input.setBackground(box(COLOR_SURFACE, COLOR_BORDER, dp(6)));
-        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        input.setSingleLine(true);
+        Ui.styleField(input);
         parent.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return input;
     }
 
+    private TextView errorSlot(LinearLayout parent, EditText input) {
+        TextView error = Ui.errorText(this);
+        parent.addView(error);
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (error.getVisibility() == View.VISIBLE) {
+                    Ui.setFieldError(input, error, null);
+                }
+            }
+        });
+        return error;
+    }
+
     private CheckBox check(LinearLayout parent, String label) {
         CheckBox boxView = new CheckBox(this);
         boxView.setText(label);
-        boxView.setTextColor(COLOR_TEXT);
-        boxView.setTextSize(14);
-        boxView.setButtonTintList(ColorStateList.valueOf(COLOR_ACCENT));
+        Ui.styleCheckBox(boxView);
         boxView.setChecked(true);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(8);
+        params.topMargin = Ui.dp(this, 4);
         parent.addView(boxView, params);
         return boxView;
     }
 
     private Button button(LinearLayout parent, String label, boolean primary, int gapTop) {
-        Button btn = new Button(this);
-        btn.setText(label);
-        btn.setAllCaps(false);
-        btn.setTextSize(14);
-        btn.setTypeface(primary ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        btn.setTextColor(primary ? 0xFFFFFFFF : COLOR_TEXT);
-        btn.setGravity(Gravity.CENTER);
-        btn.setStateListAnimator(null);
-        btn.setBackground(box(primary ? COLOR_ACCENT : COLOR_SURFACE,
-                primary ? COLOR_ACCENT : COLOR_BORDER, dp(6)));
-        btn.setPadding(dp(14), dp(11), dp(14), dp(11));
-
+        Button btn = Ui.button(this, label, primary ? Ui.STYLE_PRIMARY : Ui.STYLE_GHOST);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.topMargin = gapTop;
         if (!primary && gapTop == 0) {
-            params.topMargin = dp(6);
+            params.topMargin = Ui.dp(this, 6);
         }
         parent.addView(btn, params);
         return btn;
     }
 
-    private GradientDrawable box(int fill, int stroke, int radiusPx) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setStroke(dp(1), stroke);
-        d.setCornerRadius(radiusPx);
-        return d;
-    }
-
     private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+        return Ui.dp(this, value);
     }
 
     // ----------------------------------------------------------- auto-discovery
@@ -647,18 +612,39 @@ public class SetupActivity extends Activity {
     }
 
     private void save(boolean start) {
+        Ui.setFieldError(hostField, hostError, null);
+        Ui.setFieldError(portField, portError, null);
+        Ui.setFieldError(tokenField, tokenError, null);
+
         String host = hostField.getText().toString().trim();
         String token = tokenField.getText().toString().trim();
         int port = Config.DEFAULT_PORT;
+        boolean portValid = true;
         try {
             port = Integer.parseInt(portField.getText().toString().trim());
         } catch (NumberFormatException ignored) {
+            portValid = false;
         }
-        if (host.isEmpty() || port <= 0 || port > 65535) {
+        boolean hostOk = !host.isEmpty();
+        boolean portOk = portValid && port > 0 && port <= 65535;
+        if (!hostOk || !portOk) {
+            if (!hostOk) {
+                Ui.setFieldError(hostField, hostError, "Enter the PC address.");
+            }
+            if (!portOk) {
+                Ui.setFieldError(portField, portError, "Use a port between 1 and 65535.");
+            }
+            if (!hostOk) {
+                hostField.requestFocus();
+            } else {
+                portField.requestFocus();
+            }
             Toast.makeText(this, "Enter the PC address and a valid port", Toast.LENGTH_LONG).show();
             return;
         }
         if (token.length() != 32) {
+            Ui.setFieldError(tokenField, tokenError, "The pairing token is 32 hex characters.");
+            tokenField.requestFocus();
             Toast.makeText(this, "The pairing token is 32 hex characters", Toast.LENGTH_LONG).show();
             return;
         }

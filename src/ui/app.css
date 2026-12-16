@@ -958,6 +958,31 @@ button.chip { cursor: pointer; }
 }
 .row-item.click { cursor: pointer; }
 .row-item.click:hover { background: var(--surface-container-highest); }
+.row-item.selected,
+.row-item.click.selected:hover {
+  background: var(--primary-container);
+  border-color: var(--primary);
+  color: var(--on-primary-container);
+}
+.row-item.selected .row-info span { color: var(--on-primary-container); }
+.pair-qr-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pair-qr {
+  width: 132px;
+  flex-shrink: 0;
+  padding: 4px;
+  border-radius: var(--r-sm);
+  background: #fff;
+}
+.pair-qr svg { display: block; width: 100%; height: auto; }
+.pair-qr-info { display: flex; flex-direction: column; gap: 6px; min-width: 140px; }
+.pair-url {
+  color: var(--primary);
+  font-family: var(--mono);
+  font-size: 11px;
+  word-break: break-all;
+  text-decoration: none;
+}
+.pair-url:hover { text-decoration: underline; }
 .row-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .row-info strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-info span { font-size: 12px; color: var(--on-surface-variant); }
@@ -1442,6 +1467,8 @@ button.chip { cursor: pointer; }
   .pref-row > *, .toggle-line > * { min-width: 0; }
   .shelf { padding: 16px; }
   .toast, #msg { max-width: calc(100vw - 24px); }
+  #homeDevices .row-item { flex-wrap: wrap; }
+  #homeDevices .row-item .btn-row { width: 100%; justify-content: flex-end; }
 }
 
 /* Touch surfaces: every target is at least 44 px and inputs stay at 16 px

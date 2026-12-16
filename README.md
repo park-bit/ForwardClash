@@ -8,6 +8,31 @@ Phone <-> PC over the same Wi-Fi. One small Windows binary runs quietly in the s
 
 Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring (`scrcpy`), with no cloud account.
 
+### Plum UI screenshots (0.6.0)
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/hub-home.png" alt="ForwardClash web hub Home at 1180x780" width="100%" /><br />
+      <sub><strong>Web hub Home:</strong> paired phone card, live media controls, notification summary, clipboard bridge, and Pairing QR.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/hub-notifications.png" alt="ForwardClash Notifications panel with OTP copy chip" width="100%" /><br />
+      <sub><strong>Notifications &amp; OTPs:</strong> app filters, inline details, and one-click verification code copy.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/hub-files.png" alt="ForwardClash Files and LocalSend transfers panel" width="100%" /><br />
+      <sub><strong>Files &amp; transfers:</strong> drag-and-drop uploads, staged send/received folders, and LocalSend peers.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/android-setup.png" alt="ForwardClash Android companion on vivo I2011" width="100%" /><br />
+      <sub><strong>Android companion:</strong> quick connect, remote touchpad/deck, camera, voice notes, and webcam stream.</sub>
+    </td>
+  </tr>
+</table>
+
 ## Preview
 
 <table>
@@ -43,7 +68,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 | Screen mirroring | Wireless 60 FPS `scrcpy` on any Android device | Screen projection restricted to select OEM phones |
 | Screenshots & clipboard | Two-way text + full PNG screenshots across PC and Android | Text + limited recent photo roll sync |
 | Large file transfers | Direct-to-disk streaming via `Send files` tile or Android Share | Drag-and-drop limited by phone OEM support |
-| PC footprint & dependencies | Single Rust binary (~1.2 MB); Setup bundles `adb` + `scrcpy` | Background UWP app tied to Microsoft Store services |
+| PC footprint & dependencies | Single Rust binary (~4.5 MB); Setup bundles `adb` + `scrcpy` | Background UWP app tied to Microsoft Store services |
 
 ## Features
 
@@ -66,11 +91,11 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
    - **`ForwardClash.exe`:** standalone single binary (auto-installs `Genymobile.scrcpy` via `winget` on first mirror launch if missing).
 3. Launch ForwardClash. If Windows SmartScreen appears, choose **More info -> Run anyway**.
 4. When Windows Firewall asks, allow **Private networks** (or allow `ForwardClash.exe` on Public networks if using a phone Wi-Fi hotspot; uses TCP port `8765` and UDP port `8766`).
-5. Click the ForwardClash icon in the Windows system tray to open or raise the ForwardClash web hub. Clicking it again brings the existing window back to the front.
+5. Click the ForwardClash icon in the Windows system tray to open or raise the ForwardClash web hub. Clicking it again brings the existing window back to the front. Right-clicking the tray icon opens a short menu with **Open ForwardClash** and **Quit**; every action lives in the hub.
 
 ## Connecting a phone (no hash required)
 
-- **Browser:** Open `http://<PC-IP>:8765` on your phone, then left-click the ForwardClash tray icon on your PC and click the phone's name under **Devices**. You can also scan the QR code from **Show pairing QR code**.
+- **Browser:** Open `http://<PC-IP>:8765` on your phone, then left-click the ForwardClash tray icon on your PC and click the phone's name under **Devices**. You can also scan the **Pairing QR** card on Home.
 - **PC browser:** Open `http://127.0.0.1:8765`, or right-click the tray icon and choose **Open ForwardClash**. Localhost pairs automatically.
 - **Android companion (`ForwardClashSync.apk`):**
   1. Install `ForwardClashSync.apk` and open **ForwardClash** on the phone.
@@ -99,7 +124,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 - `ForwardClash-Setup-x64.exe` and `ForwardClash-windows-x64.zip` already bundle `adb.exe` and `scrcpy.exe` in `tools\`, and ForwardClash prepends that directory to its runtime `PATH`.
 - If you downloaded the standalone `ForwardClash.exe` without `tools\`, ForwardClash automatically runs `winget install Genymobile.scrcpy` on demand (or you can install [scrcpy](https://github.com/Genymobile/scrcpy) manually).
 - Connect the phone over USB once (clicking the phone's name automatically enables wireless `adb tcpip 5555` until phone reboot), or enable **Wireless debugging** on your phone.
-- Start mirroring from the Windows tray (**Mirror phone screen**), the **Mirror** tab in the web UI, or the **Screen mirror** button in Android's notification tray.
+- Start mirroring from the **Mirror** button on a paired phone row on Home, the **Mirror** tab in the web UI, or the **Screen mirror** button in Android's notification tray.
 
 ## Build from source
 
@@ -137,7 +162,7 @@ adb shell pm grant dev.forwardclash.sync android.permission.WRITE_SECURE_SETTING
 > are done. Without it, Type on Phone falls back to `adb shell input text` when
 > the phone is attached to the PC.
 
-Pushing a version tag such as `v0.4.0` triggers GitHub Actions to run `cargo fmt --check`, `cargo clippy`, `cargo test`, build Windows + Android artifacts, generate `SHA256SUMS.txt`, and publish the GitHub Release.
+Pushing a version tag such as `v0.6.0` triggers GitHub Actions to run `cargo fmt --check`, `cargo clippy`, `cargo test`, build Windows + Android artifacts, generate `SHA256SUMS.txt`, and publish the GitHub Release.
 
 ## Environment options
 
@@ -151,7 +176,9 @@ $env:FORWARDCLASH_PORT = 9000
 ## Security and limits
 
 - Local HTTP on trusted Wi-Fi: traffic is unencrypted HTTP, so use ForwardClash on trusted home or private networks rather than public Wi-Fi.
-- To un-pair all connected devices, delete `%APPDATA%\forwardclash\token` and restart `ForwardClash.exe`.
+- To un-pair a phone, use **Remove** on its device row in the hub. To un-pair all connected devices, delete `%APPDATA%\forwardclash\token` and restart `ForwardClash.exe`.
+- Open the received and send folders from **Files > Transfers** in the hub, or use the **Open received folder** and **Open send folder** buttons there.
+- The **Run ForwardClash when Windows starts** toggle lives in **Settings > Connection & Doctor**. It starts the app minimized to the tray.
 - The APK is signed with a self-signed key for sideloading.
 - On vivo/iQOO phones, allow **Auto-start** for ForwardClash in system battery settings; on Xiaomi/OPPO, set battery usage to **Unrestricted**.
 

@@ -668,10 +668,6 @@ pub struct MirrorOptions {
     pub record_path: Option<String>,
 }
 
-fn spawn_scrcpy(scrcpy: &Path, adb: &Path, serial: &str) -> Result<(), String> {
-    spawn_scrcpy_opts(scrcpy, adb, serial, &MirrorOptions::default())
-}
-
 fn spawn_scrcpy_opts(
     scrcpy: &Path,
     adb: &Path,
@@ -735,16 +731,6 @@ fn spawn_scrcpy_opts(
         let _ = child.wait();
     });
     Ok(())
-}
-
-pub fn launch_auto(preferred_ip: Option<&str>) -> Result<(), String> {
-    let scrcpy = ensure_scrcpy().ok_or_else(|| {
-        "scrcpy not found on PC.\n\nRun the Windows installer or install it with:\n  winget install Genymobile.scrcpy"
-            .to_string()
-    })?;
-    let adb = adb_program(&scrcpy);
-    let serial = resolve_target(&adb, preferred_ip, None, None, "")?;
-    spawn_scrcpy(&scrcpy, &adb, &serial)
 }
 
 fn pick_target_ip(app: &App, body: &Value, remote_ip: Option<&str>) -> Option<String> {

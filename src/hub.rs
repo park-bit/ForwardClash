@@ -882,6 +882,70 @@ pub fn get_webcam_frame(app: &App) -> Reply {
     }
 }
 
+pub fn pair_info(app: &App) -> Reply {
+    let ip = app
+        .last_phone_ip()
+        .as_deref()
+        .and_then(crate::lan_ip_for)
+        .or_else(crate::lan_ip)
+        .unwrap_or_else(|| app.lan_ip.clone());
+    let url = format!("http://{ip}:{}/#{}", app.port, app.token);
+    ok_json(json!({
+        "url": url,
+        "qrSvg": crate::qr_svg(&url),
+        "inbox": app.inbox.to_string_lossy(),
+        "outbox": app.outbox.to_string_lossy(),
+    }))
+}
+
+pub fn open_files_folder(app: &App, req: &mut Request) -> Reply {
+    let Some(body) = read_json(req) else {
+        return fail(400, "expected JSON");
+    };
+    let dir = match body["box"].as_str().unwrap_or("") {
+        "inbox" => &app.inbox,
+        "outbox" => &app.outbox,
+        _ => return fail(400, "unknown folder"),
+    };
+    let _ = std::fs::create_dir_all(dir);
+    match platform::open_target(&dir.to_string_lossy()) {
+        Ok(()) => ok_json(json!({ "ok": true, "path": dir.to_string_lossy() })),
+        Err(e) => fail(500, &e),
+    }
+}
+
+pub fn get_startup(_app: &App) -> Reply {
+    #[cfg(windows)]
+    let (supported, enabled) = (true, crate::tray::is_startup_enabled());
+    #[cfg(not(windows))]
+    let (supported, enabled) = (false, false);
+    ok_json(json!({ "supported": supported, "enabled": enabled }))
+}
+
+pub fn set_startup(_app: &App, req: &mut Request) -> Reply {
+    let Some(body) = read_json(req) else {
+        return fail(400, "expected JSON");
+    };
+    let Some(enabled) = body["enabled"].as_bool() else {
+        return fail(400, "missing enabled");
+    };
+    #[cfg(windows)]
+    {
+        match crate::tray::set_startup_enabled(enabled) {
+            Ok(()) => ok_json(json!({
+                "supported": true,
+                "enabled": crate::tray::is_startup_enabled(),
+            })),
+            Err(e) => fail(500, &format!("Could not update startup setting: {e}")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        fail(400, "Windows startup is only available on Windows")
+    }
+}
+
 pub fn localsend_send(app: &App, req: &mut Request) -> Reply {
     let Some(body) = read_json(req) else {
         return fail(400, "expected JSON");

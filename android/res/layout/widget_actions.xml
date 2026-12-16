@@ -13,10 +13,10 @@
         android:layout_height="match_parent"
         android:layout_marginEnd="6dp"
         android:layout_weight="1"
-        android:background="#2563EB"
+        android:background="@color/fc_accent"
         android:text="Clip"
         android:textAllCaps="false"
-        android:textColor="#FFFFFF"
+        android:textColor="@color/fc_accent_ink"
         android:textSize="12sp" />
 
     <Button
@@ -25,10 +25,10 @@
         android:layout_height="match_parent"
         android:layout_marginEnd="6dp"
         android:layout_weight="1"
-        android:background="#1A1E26"
+        android:background="@color/fc_raised"
         android:text="Files"
         android:textAllCaps="false"
-        android:textColor="#F1F3F5"
+        android:textColor="@color/fc_text"
         android:textSize="12sp" />
 
     <Button
@@ -37,10 +37,10 @@
         android:layout_height="match_parent"
         android:layout_marginEnd="6dp"
         android:layout_weight="1"
-        android:background="#1A1E26"
+        android:background="@color/fc_raised"
         android:text="Mirror"
         android:textAllCaps="false"
-        android:textColor="#F1F3F5"
+        android:textColor="@color/fc_text"
         android:textSize="12sp" />
 
     <Button
@@ -48,9 +48,9 @@
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
-        android:background="#1A1E26"
+        android:background="@color/fc_raised"
         android:text="Remote"
         android:textAllCaps="false"
-        android:textColor="#F1F3F5"
+        android:textColor="@color/fc_text"
         android:textSize="12sp" />
 </LinearLayout>

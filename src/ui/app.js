@@ -42,6 +42,45 @@
   let undoTimer = null;
   let paletteIdx = 0;
   let dirtyThemeUntil = 0;
+  let selectedDeviceKey = '';
+  try { selectedDeviceKey = localStorage.getItem('fc.selectedDevice') || ''; } catch (_) {}
+  let pairUrl = '';
+  let startupSupported = true;
+
+  function deviceKey(d) {
+    return d ? String(d.deviceId || d.id || '') : '';
+  }
+
+  function selectedDevice(list) {
+    const devices = list || devicesCache.devices || [];
+    if (selectedDeviceKey) {
+      const hit = devices.find(d => deviceKey(d) === selectedDeviceKey);
+      if (hit) return hit;
+    }
+    return devices.find(d => d.paired) || devices[0] || null;
+  }
+
+  function mirrorTarget() {
+    const dev = selectedDevice();
+    if (dev && dev.paired) return dev;
+    return (devicesCache.devices || []).find(d => d.paired) || dev;
+  }
+
+  function mirrorDevice(dev, extra) {
+    const body = Object.assign({}, extra || {});
+    if (dev) {
+      body.deviceId = dev.id || dev.deviceId;
+      if (dev.ip) body.ip = dev.ip;
+    }
+    return apiJson('/api/mirror', body);
+  }
+
+  function ringPayload(extra) {
+    const dev = selectedDevice();
+    const body = Object.assign({}, extra || {});
+    if (dev && dev.deviceId) body.deviceId = dev.deviceId;
+    return body;
+  }
 
   function adoptToken(raw) {
     if (!raw || raw.length < 16) return false;
@@ -170,7 +209,7 @@
   }
 
   function requirePairing(reason) {
-    $('authHint').textContent = reason || 'Approve from tray popup or enter pairing token.';
+    $('authHint').textContent = reason || 'Approve from the hub Devices list or enter pairing token.';
     $('pairHost').textContent = location.host;
     $('auth').hidden = false;
     setStatus('err', 'Locked');
@@ -191,6 +230,8 @@
     refreshAll();
     loadFiles();
     loadTimeline();
+    loadPairInfo();
+    loadStartup();
     pollTimer = setInterval(() => {
       if (document.visibilityState === 'visible') refreshAll();
     }, 3000);
@@ -205,7 +246,7 @@
       body: JSON.stringify({ id: deviceId(), name })
     });
     if (r.ok) {
-      say('Requested approval on host tray');
+      say('Requested approval on host hub');
       const timer = setInterval(async () => {
         const pr = await fetch('/api/pair/poll?id=' + encodeURIComponent(deviceId())).then(x => x.json()).catch(() => ({}));
         if (pr.token) {
@@ -281,7 +322,7 @@
     if (next === 'photos') { loadFiles(); loadPhonePhotos(); }
     if (next === 'pc') loadProcesses();
     if (next === 'timeline') loadTimeline();
-    if (next === 'settings') loadDoctor();
+    if (next === 'settings') { loadDoctor(); loadStartup(); }
     if (next === 'guide') renderFeaturesGuide();
   }
 
@@ -388,6 +429,32 @@
     }
   }
 
+  async function loadPairInfo() {
+    try {
+      const info = await apiJson('/api/pair/info');
+      pairUrl = info.url || '';
+      $('pairQrBox').innerHTML = info.qrSvg || '';
+      const link = $('pairUrlLink');
+      link.href = pairUrl || '#';
+      link.textContent = pairUrl;
+    } catch (_) {}
+  }
+
+  async function loadStartup() {
+    try {
+      const data = await apiJson('/api/startup');
+      startupSupported = data.supported !== false;
+      const cb = $('pStartWithWindows');
+      cb.checked = Boolean(data.enabled);
+      cb.disabled = !startupSupported;
+      $('startupHint').textContent = startupSupported
+        ? 'ForwardClash starts minimized to the tray when you sign in to Windows.'
+        : 'Windows startup is only available when ForwardClash runs on Windows.';
+    } catch (e) {
+      $('startupHint').textContent = e.message || 'Could not read startup setting.';
+    }
+  }
+
   function renderIsland(isl) {
     const bar = $('islandBar');
     if (!isl || !isl.items || !isl.items.length || !prefsCache.islandEnabled) {
@@ -434,11 +501,20 @@
     ring.style.stroke = p < 20 ? 'var(--err)' : 'var(--ok)';
   }
 
+  function selectPhone(d) {
+    const key = deviceKey(d);
+    if (!key || key === selectedDeviceKey) return;
+    selectedDeviceKey = key;
+    try { localStorage.setItem('fc.selectedDevice', key); } catch (_) {}
+    renderDevices(devicesCache, overviewCache.telemetry || {});
+  }
+
   function renderDevices(data, telemetry) {
     const list = data.devices || [];
     const box = $('homeDevices');
     clear(box);
-    const active = list.find(d => d.paired) || list[0];
+    const active = selectedDevice(list);
+    const activeKey = deviceKey(active);
 
     if (active) {
       const fName = friendlyDeviceName(active);
@@ -472,28 +548,76 @@
 
     list.forEach(d => {
       const fName = friendlyDeviceName(d);
-      const row = el('div', 'row-item');
+      const isSelected = deviceKey(d) === activeKey;
+      const row = el('div', 'row-item click' + (isSelected ? ' selected' : ''));
+      row.tabIndex = 0;
+      row.title = 'Select phone';
+      row.onclick = () => selectPhone(d);
+      row.onkeydown = e => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === row) {
+          e.preventDefault();
+          selectPhone(d);
+        }
+      };
       const av = el('div', 'av' + (d.paired ? ' p' : ''), initials(fName));
       const info = el('div', 'row-info');
       info.appendChild(el('strong', '', fName));
       const status = isPhoneSyncing(telemetry[d.deviceId]) ? 'Connected' : 'Paired';
-      const meta = [d.paired ? status : (d.pending ? 'Tap to pair' : 'Available')];
+      const meta = [];
+      if (isSelected) meta.push('Selected');
+      meta.push(d.paired ? status : (d.pending ? 'Tap to pair' : 'Available'));
       if (d.ip) meta.push(d.ip);
       if (d.usb) meta.push('USB');
       info.appendChild(el('span', '', meta.join(' / ')));
 
       const acts = el('div', 'btn-row');
       if (d.paired) {
+        const mir = el('button', 'ghost xs', 'Mirror');
+        mir.type = 'button';
+        mir.title = 'Mirror ' + fName;
+        mir.onclick = ev => {
+          ev.stopPropagation();
+          mirrorDevice(d).then(() => say('Launched screen mirror')).catch(e => say(e.message, 'err'));
+        };
+        acts.appendChild(mir);
         const disc = el('button', 'ghost xs', 'Disconnect');
-        disc.onclick = () => apiJson('/api/devices/disconnect', { id: d.id }).then(() => refreshAll());
+        disc.type = 'button';
+        disc.onclick = async ev => {
+          ev.stopPropagation();
+          try {
+            await apiJson('/api/devices/disconnect', { id: d.id });
+            say('Disconnected ' + fName);
+            refreshAll();
+          } catch (e) { say(e.message, 'err'); }
+        };
         acts.appendChild(disc);
       } else {
         const conn = el('button', 'primary xs', 'Connect');
-        conn.onclick = () => apiJson('/api/devices/connect', { id: d.id }).then(() => { say('Connected ' + fName); refreshAll(); }).catch(e => say(e.message, 'err'));
+        conn.type = 'button';
+        conn.onclick = async ev => {
+          ev.stopPropagation();
+          try {
+            await apiJson('/api/devices/connect', { id: d.id });
+            say('Connected ' + fName);
+            refreshAll();
+          } catch (e) { say(e.message, 'err'); }
+        };
         acts.appendChild(conn);
       }
       const rem = el('button', 'danger xs', 'Remove');
-      rem.onclick = () => apiJson('/api/devices/remove', { id: d.id }).then(() => refreshAll());
+      rem.type = 'button';
+      rem.onclick = async ev => {
+        ev.stopPropagation();
+        try {
+          await apiJson('/api/devices/remove', { id: d.id });
+          if (selectedDeviceKey === deviceKey(d)) {
+            selectedDeviceKey = '';
+            try { localStorage.removeItem('fc.selectedDevice'); } catch (_) {}
+          }
+          say('Removed ' + fName);
+          refreshAll();
+        } catch (e) { say(e.message, 'err'); }
+      };
       acts.appendChild(rem);
 
       row.append(av, info, acts);
@@ -575,6 +699,9 @@
     navigator.clipboard.writeText(t).then(() => say('Copied to clipboard')).catch(() => say('Clipboard unavailable', 'err'));
   }
 
+  $('pairCopyLinkBtn').onclick = () => {
+    if (pairUrl) copyText(pairUrl);
+  };
   $('homeCopyBtn').onclick = () => copyText($('clipInText').textContent || '');
   $('homeRefreshClip').onclick = () => refreshClip().then(() => say('Clipboard synced'));
   $('clipSendBtn').onclick = async () => {
@@ -607,8 +734,7 @@
 
   /* QUICK ACTIONS & PHONE CONTROLS */
   $('btnMirrorQuick').onclick = () => {
-    const active = (devicesCache.devices || []).find(d => d.paired);
-    apiJson('/api/mirror', active ? { deviceId: active.id, ip: active.ip } : {})
+    mirrorDevice(mirrorTarget())
       .then(() => say('Launched screen mirror'))
       .catch(e => say(e.message, 'err'));
   };
@@ -635,14 +761,14 @@
     ringingPhone = !ringingPhone;
     $('btnRingPhone').classList.toggle('active', ringingPhone);
     $('qaRingLabel').textContent = ringingPhone ? 'Stop ringing' : 'Find phone';
-    apiJson('/api/phone/ring', ringingPhone ? {} : { stop: true })
+    apiJson('/api/phone/ring', ringingPhone ? ringPayload() : ringPayload({ stop: true }))
       .then(() => say(ringingPhone ? 'Ringing phone' : 'Stopped ringing'));
   };
   $('btnStopRing').onclick = () => {
     ringingPhone = false;
     $('btnRingPhone').classList.remove('active');
     $('qaRingLabel').textContent = 'Find phone';
-    apiJson('/api/phone/ring', { stop: true }).then(() => say('Muted ringing'));
+    apiJson('/api/phone/ring', ringPayload({ stop: true })).then(() => say('Muted ringing'));
   };
 
   document.querySelectorAll('[data-ptoggle]').forEach(btn => {
@@ -896,6 +1022,7 @@
   $('notifModeHist').onclick = () => { notifViewMode = 'history'; $('notifModeHist').classList.add('on'); $('notifModeActive').classList.remove('on'); renderNotifications(overviewCache.notifications || {}); };
   $('notifSearch').oninput = () => renderNotifications(overviewCache.notifications || {});
   $('notifClearAll').onclick = () => apiJson('/api/phone/notifications/action', { op: 'clear_all' }).then(() => { clearUndoState(); refreshAll(); });
+  $('notifOpenTimelineBtn').onclick = () => switchTab('timeline');
   $('homeClearAlertsBtn').onclick = () => $('notifClearAll').click();
   $('homeOpenAlertsBtn').onclick = () => switchTab('notifications');
 
@@ -1346,6 +1473,12 @@
   dropZone.ondragleave = () => dropZone.classList.remove('drag');
   dropZone.ondrop = e => { e.preventDefault(); dropZone.classList.remove('drag'); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); };
   $('refreshFilesBtn').onclick = loadFiles;
+  $('openInboxFolderBtn').onclick = () => apiJson('/api/files/open', { box: 'inbox' })
+    .then(() => say('Opened received folder'))
+    .catch(e => say(e.message, 'err'));
+  $('openSendFolderBtn').onclick = () => apiJson('/api/files/open', { box: 'outbox' })
+    .then(() => say('Opened send folder'))
+    .catch(e => say(e.message, 'err'));
   $('lsPickSendBtn').onclick = () => { $('upDestOutbox').click(); $('up').click(); };
 
   function renderLocalSend(peers) {
@@ -1465,8 +1598,7 @@
     const lbl = el('span', 'app-name', a.label || a.package);
     tile.append(pin, icon, lbl);
     tile.onclick = () => {
-      const active = (devicesCache.devices || []).find(d => d.paired);
-      apiJson('/api/mirror', Object.assign({ startApp: a.package }, active ? { deviceId: active.id, ip: active.ip } : {}))
+      mirrorDevice(mirrorTarget(), { startApp: a.package })
         .then(() => say('Opening ' + (a.label || a.package)))
         .catch(e => say(e.message, 'err'));
     };
@@ -1507,8 +1639,7 @@
     };
   });
   $('mirrorGoBtn').onclick = () => {
-    const active = (devicesCache.devices || []).find(d => d.paired);
-    const body = Object.assign({
+    const extra = {
       fps: Number($('mFps').value),
       maxSize: Number($('mSize').value) || undefined,
       port: Number($('mPort').value) || undefined,
@@ -1518,8 +1649,8 @@
       stayAwake: $('mStayAwake').checked,
       noAudio: $('mNoAudio').checked,
       record: $('mRecord').checked
-    }, active ? { deviceId: active.id, ip: active.ip } : {});
-    apiJson('/api/mirror', body).then(() => say('Started screen mirror')).catch(e => say(e.message, 'err'));
+    };
+    mirrorDevice(mirrorTarget(), extra).then(() => say('Started screen mirror')).catch(e => say(e.message, 'err'));
   };
 
   $('typeSendBtn').onclick = () => apiJson('/api/phone/type', { text: $('typePhoneBox').value, enter: false })
@@ -1876,6 +2007,18 @@
     $('docHeroTitle').textContent = `${okCount} / ${(d.checks || []).length} checks passed`;
   }
   $('runDoctorBtn').onclick = loadDoctor;
+  $('pStartWithWindows').onchange = async () => {
+    const want = $('pStartWithWindows').checked;
+    try {
+      const data = await apiJson('/api/startup', { enabled: want });
+      $('pStartWithWindows').checked = Boolean(data.enabled);
+      say(data.enabled ? 'Startup enabled' : 'Startup disabled');
+      loadStartup();
+    } catch (e) {
+      $('pStartWithWindows').checked = !want;
+      say(e.message, 'err');
+    }
+  };
 
   function renderPrefs(prefs, perms, devs) {
     prefsCache = prefs || {};
@@ -2131,8 +2274,8 @@
     document.querySelector('[data-set="appearance"]').click();
   };
 
-  $('openPairFab').onclick = () => requirePairing('Approve from tray or enter pairing token.');
-  $('btnAddDeviceInline').onclick = () => requirePairing('Click a phone on your LAN or approve pairing.');
+  $('openPairFab').onclick = () => requirePairing('Approve from the hub or enter pairing token.');
+  $('btnAddDeviceInline').onclick = () => requirePairing('Click a phone on your LAN or approve pairing from the hub.');
   $('closePairModal').onclick = () => { $('auth').hidden = true; };
   $('reqPairBtn').onclick = submitPairRequest;
   $('useTokBtn').onclick = () => { if (adoptToken($('manualTokInput').value.trim())) activateSession(); };

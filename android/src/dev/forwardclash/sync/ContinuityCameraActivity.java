@@ -12,8 +12,6 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -62,27 +60,23 @@ public class ContinuityCameraActivity extends Activity {
     }
 
     private LinearLayout buildUi() {
+        Ui.styleWindow(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0B0D10);
+        root.setBackgroundColor(Ui.BASE);
         int pad = dp(16);
         root.setPadding(pad, dp(20), pad, pad);
 
-        TextView head = new TextView(this);
-        head.setText("scan".equals(mode) ? "Scan Document" : "Continuity Camera");
-        head.setTextColor(0xFFF1F3F5);
-        head.setTextSize(20);
-        head.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView head = Ui.title(this, "scan".equals(mode) ? "Scan Document" : "Continuity Camera");
         root.addView(head);
 
-        statusTxt = new TextView(this);
-        statusTxt.setText("Capture photo to send straight to PC clipboard.");
-        statusTxt.setTextColor(0xFF8C95A6);
+        statusTxt = Ui.caption(this, "Capture photo to send straight to PC clipboard.");
         statusTxt.setPadding(0, dp(4), 0, dp(12));
         root.addView(statusTxt);
 
         preview = new ImageView(this);
-        preview.setBackgroundColor(0xFF13161C);
+        preview.setBackground(Ui.cardBackground(this));
+        preview.setPadding(dp(8), dp(8), dp(8), dp(8));
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
@@ -90,9 +84,9 @@ public class ContinuityCameraActivity extends Activity {
 
         enhanceToggle = new CheckBox(this);
         enhanceToggle.setText("High-contrast document scan filter");
-        enhanceToggle.setTextColor(0xFFF1F3F5);
+        Ui.styleCheckBox(enhanceToggle);
         enhanceToggle.setChecked("scan".equals(mode));
-        enhanceToggle.setPadding(0, dp(10), 0, dp(6));
+        enhanceToggle.setPadding(0, dp(10), dp(6), dp(6));
         enhanceToggle.setOnCheckedChangeListener((b, checked) -> updatePreview());
         root.addView(enhanceToggle);
 
@@ -100,31 +94,19 @@ public class ContinuityCameraActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
 
-        Button retake = styledBtn("Retake", 0xFF1A1E26);
+        Button retake = Ui.button(this, "Retake", Ui.STYLE_GHOST);
         retake.setOnClickListener(v -> launchCamera());
-        row.addView(retake, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        row.addView(retake, new LinearLayout.LayoutParams(0, Ui.dp(this, Ui.TOUCH), 1f));
 
-        sendBtn = styledBtn("Send to PC", 0xFF2563EB);
+        sendBtn = Ui.button(this, "Send to PC", Ui.STYLE_PRIMARY);
         sendBtn.setEnabled(false);
         sendBtn.setOnClickListener(v -> uploadCapture());
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(46), 1.4f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, Ui.dp(this, Ui.TOUCH), 1.4f);
         slp.setMarginStart(dp(10));
         row.addView(sendBtn, slp);
 
         root.addView(row);
         return root;
-    }
-
-    private Button styledBtn(String label, int color) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(0xFFFFFFFF);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(color);
-        gd.setCornerRadius(dp(8));
-        b.setBackground(gd);
-        return b;
     }
 
     @Override
@@ -182,6 +164,7 @@ public class ContinuityCameraActivity extends Activity {
             updatePreview();
             sendBtn.setEnabled(rawBitmap != null);
         } catch (Exception e) {
+            statusTxt.setTextColor(Ui.DANGER);
             statusTxt.setText("Error reading photo: " + e.getMessage());
         }
     }
@@ -233,6 +216,7 @@ public class ContinuityCameraActivity extends Activity {
     private void uploadCapture() {
         if (processedBitmap == null) return;
         sendBtn.setEnabled(false);
+        statusTxt.setTextColor(Ui.TEXT_SECONDARY);
         statusTxt.setText("Sending to PC...");
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         processedBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
@@ -250,6 +234,7 @@ public class ContinuityCameraActivity extends Activity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     sendBtn.setEnabled(true);
+                    statusTxt.setTextColor(Ui.DANGER);
                     statusTxt.setText("Send failed: " + e.getMessage());
                 });
             }

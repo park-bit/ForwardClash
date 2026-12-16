@@ -53,8 +53,8 @@ if ($LASTEXITCODE) { throw 'aapt2 compile failed' }
     --java $gen `
     --min-sdk-version 29 `
     --target-sdk-version 33 `
-    --version-code 11 `
-    --version-name '0.5.4' `
+    --version-code 12 `
+    --version-name '0.6.0' `
     (Join-Path $out 'res.zip')
 if ($LASTEXITCODE) { throw 'aapt2 link failed' }
 
@@ -63,8 +63,18 @@ $sources = @()
 $sources += Get-ChildItem -Recurse -Filter *.java (Join-Path $root 'src') | ForEach-Object FullName
 $sources += Get-ChildItem -Recurse -Filter *.java $gen | ForEach-Object FullName
 
-& javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath $androidJar -d $classes @sources
-if ($LASTEXITCODE) { throw 'javac failed' }
+# Windows PowerShell 5.1 turns native stderr into an error record, which would
+# stop this script on harmless deprecation notes before the exit code below is
+# checked. Keep the notes quiet on success and only print them on failure.
+$previousPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$javacOutput = & javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath $androidJar -d $classes @sources 2>&1
+$javacExit = $LASTEXITCODE
+$ErrorActionPreference = $previousPreference
+if ($javacExit) {
+    $javacOutput | ForEach-Object { Write-Host $_ }
+    throw 'javac failed'
+}
 
 # 3. Turn the classes into dex and add it to the APK.
 $classFiles = Get-ChildItem -Recurse -Filter *.class $classes | ForEach-Object FullName
