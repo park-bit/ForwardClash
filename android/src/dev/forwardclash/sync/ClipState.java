@@ -33,8 +33,17 @@ final class ClipState {
     static volatile String lastPushedImageKey = "";
     /** Elapsed realtime when this app last wrote to the phone clipboard. */
     static volatile long lastSelfWriteAt = 0;
+    /** Wall-clock timestamp of the most recently observed local phone clipboard item. */
+    static volatile long lastSeenTimestamp = 0;
 
     private ClipState() {
+    }
+
+    static long clipTimestamp(ClipData clip) {
+        if (clip == null || clip.getDescription() == null) {
+            return 0;
+        }
+        return clip.getDescription().getTimestamp();
     }
 
     static boolean isImage(Context context, ClipData clip, Uri uri) {
@@ -108,22 +117,7 @@ final class ClipState {
                     Log.w(TAG, "image read failed: " + (lastErr == null ? "unknown" : lastErr.getMessage()));
                     return;
                 }
-                String hash = sha256(png);
-                if (!hash.isEmpty() && hash.equals(lastPushedImageHash)) {
-                    return;
-                }
-                try {
-                    String resp = Api.postImage(cfg, png);
-                    lastPushedImageHash = hash;
-                    lastApplied = "";
-                    lastAppliedImageUri = "";
-                    SyncService.clearLastImage();
-                    recordPushedImageKey(resp);
-                    Log.w(TAG, "sent clipboard image (" + png.length + " bytes)");
-                    SyncService.note("Clipboard picture sent to PC");
-                } catch (Exception e) {
-                    Log.w(TAG, "image send failed: " + e.getMessage());
-                }
+                pushPreparedImage(cfg, png);
             });
             return;
         }
@@ -138,22 +132,77 @@ final class ClipState {
         if (value.equals(lastApplied) || value.equals(lastPushed)) {
             return;
         }
-        lastPushed = value;
-        IO.execute(() -> {
-            try {
-                Api.postText(cfg, value);
-                lastApplied = "";
-                lastAppliedImageUri = "";
-                lastPushedImageHash = "";
-                lastPushedImageKey = "";
-                SyncService.clearLastImage();
-                Log.w(TAG, "sent " + value.length() + " clipboard chars");
-                SyncService.note("Clipboard sent to PC: " + SyncService.preview(value));
-            } catch (Exception e) {
-                lastPushed = "";
-                Log.w(TAG, "text send failed: " + e.getMessage());
+        IO.execute(() -> pushPreparedText(cfg, value));
+    }
+
+    /** Reads and uploads a new clipboard item synchronously on a background thread. */
+    static boolean pushNow(Context context, Config cfg, ClipData clip) {
+        if (cfg == null || !cfg.configured() || !cfg.clipboard() || clip == null || clip.getItemCount() == 0) {
+            return false;
+        }
+        Context appContext = context.getApplicationContext();
+        ClipData.Item item = clip.getItemAt(0);
+        Uri uri = item.getUri();
+        if (uri != null && isImage(appContext, clip, uri)) {
+            if (uri.toString().equals(lastAppliedImageUri)) {
+                return false;
             }
-        });
+            try {
+                byte[] png = encodeImage(appContext, uri);
+                return pushPreparedImage(cfg, png);
+            } catch (Exception e) {
+                Log.w(TAG, "image read failed: " + e.getMessage());
+                return false;
+            }
+        }
+        CharSequence text = item.coerceToText(appContext);
+        if (text == null || text.length() == 0) {
+            return false;
+        }
+        return pushPreparedText(cfg, text.toString());
+    }
+
+    private static boolean pushPreparedImage(Config cfg, byte[] png) {
+        String hash = sha256(png);
+        if (!hash.isEmpty() && hash.equals(lastPushedImageHash)) {
+            return false;
+        }
+        try {
+            String resp = Api.postImage(cfg, png);
+            lastPushedImageHash = hash;
+            lastApplied = "";
+            lastAppliedImageUri = "";
+            SyncService.clearLastImage();
+            recordPushedImageKey(resp);
+            Log.w(TAG, "sent clipboard image (" + png.length + " bytes)");
+            SyncService.note("Clipboard picture sent to PC");
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "image send failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean pushPreparedText(Config cfg, String value) {
+        if (value == null || value.isEmpty() || value.equals(lastApplied) || value.equals(lastPushed)) {
+            return false;
+        }
+        lastPushed = value;
+        try {
+            Api.postText(cfg, value);
+            lastApplied = "";
+            lastAppliedImageUri = "";
+            lastPushedImageHash = "";
+            lastPushedImageKey = "";
+            SyncService.clearLastImage();
+            Log.w(TAG, "sent " + value.length() + " clipboard chars");
+            SyncService.note("Clipboard sent to PC: " + SyncService.preview(value));
+            return true;
+        } catch (Exception e) {
+            lastPushed = "";
+            Log.w(TAG, "text send failed: " + e.getMessage());
+            return false;
+        }
     }
 
     static byte[] encodeImage(Context context, Uri uri) throws Exception {

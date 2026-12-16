@@ -41,13 +41,22 @@ public class ClipCaptureActivity extends Activity {
         }
         handled = true;
         handler.removeCallbacks(timeout);
+        captureClip(true);
+    }
+
+    private void captureClip(boolean allowRetry) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) {
             finishQuietly();
             return;
         }
+        android.content.ClipData clip = cm.getPrimaryClip();
+        if (clip == null && allowRetry) {
+            handler.postDelayed(() -> captureClip(false), 120);
+            return;
+        }
         // Finish only after local ContentProvider streams (for copied images) have been read.
-        ClipState.pushAuto(this, new Config(this), cm.getPrimaryClip(), () -> runOnUiThread(this::finishQuietly));
+        ClipState.pushAuto(this, new Config(this), clip, () -> runOnUiThread(this::finishQuietly));
     }
 
     @Override

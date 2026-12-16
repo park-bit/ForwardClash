@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
@@ -321,12 +322,24 @@ public class SetupActivity extends Activity {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             String text = testField.getText().toString();
             try {
-                cm.setPrimaryClip(ClipData.newPlainText("ForwardClash test", text));
+                ClipData clip = ClipData.newPlainText("ForwardClash test", text);
+                cm.setPrimaryClip(clip);
                 android.util.Log.w("ForwardClashSetup", "test clip set: " + text.length() + " chars");
+                ClipData current = cm.getPrimaryClip();
+                if (current != null) {
+                    ClipState.lastSeenTimestamp = ClipState.clipTimestamp(current);
+                }
+                if (cfg.configured() && cfg.clipboard() && !text.isEmpty()) {
+                    ClipState.lastPushed = "";
+                    ClipState.pushAuto(this, cfg, clip, null);
+                    Toast.makeText(this, "Copied and sent to PC", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, cfg.configured() ? "Copied (clipboard sync is off)" : "Copied - connect a PC first", Toast.LENGTH_SHORT).show();
+                }
             } catch (Exception e) {
                 android.util.Log.e("ForwardClashSetup", "test clip failed", e);
+                Toast.makeText(this, "Could not copy test text", Toast.LENGTH_SHORT).show();
             }
-            Toast.makeText(this, "Copied - the bridge should send it", Toast.LENGTH_SHORT).show();
             refreshStatus();
         });
 
@@ -553,6 +566,23 @@ public class SetupActivity extends Activity {
 
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         ClipData clip = cm.getPrimaryClip();
+        if (clip != null && clip.getItemCount() > 0) {
+            long ts = ClipState.clipTimestamp(clip);
+            if (ClipState.lastSeenTimestamp == 0 && ts != 0) {
+                ClipState.lastSeenTimestamp = ts;
+                if (cfg.configured() && cfg.clipboard()
+                        && System.currentTimeMillis() - ts < 30000L
+                        && SystemClock.elapsedRealtime() - ClipState.lastSelfWriteAt >= 1200) {
+                    ClipState.pushAuto(this, cfg, clip, null);
+                }
+            } else if (ts != 0 && ts != ClipState.lastSeenTimestamp) {
+                ClipState.lastSeenTimestamp = ts;
+                if (cfg.configured() && cfg.clipboard()
+                        && SystemClock.elapsedRealtime() - ClipState.lastSelfWriteAt >= 1200) {
+                    ClipState.pushAuto(this, cfg, clip, null);
+                }
+            }
+        }
         CharSequence value = clip != null && clip.getItemCount() > 0
                 ? clip.getItemAt(0).coerceToText(this) : "";
         String preview = value == null ? "" : value.toString().replace('\n', ' ');

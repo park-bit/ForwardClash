@@ -75,11 +75,13 @@ public class SyncService extends Service {
     private final ExecutorService uploads = Executors.newSingleThreadExecutor();
     private final ExecutorService cmdExec = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final ClipboardManager.OnPrimaryClipChangedListener clipListener = this::onPrimaryClipChanged;
     private Config cfg;
     private ClipboardManager clipboard;
     private Thread worker;
     private Thread cmdWorker;
     private volatile boolean alive;
+    private volatile boolean clipPrimed = false;
     private String lastImageId = "";
     private String lastNotifiedText = "";
     private long lastNotifyAt = 0;
@@ -97,6 +99,14 @@ public class SyncService extends Service {
         scheduleWatchdog(this);
         KeepAliveJobService.schedule(this);
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            try {
+                clipboard.addPrimaryClipChangedListener(clipListener);
+                primeLocalClipboard();
+            } catch (Exception e) {
+                Log.w(TAG, "clipboard listener register failed", e);
+            }
+        }
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
             // Drop legacy channels: the old one was "silent by default" and many
@@ -171,6 +181,12 @@ public class SyncService extends Service {
         running = false;
         if (instance == this) {
             instance = null;
+        }
+        if (clipboard != null) {
+            try {
+                clipboard.removePrimaryClipChangedListener(clipListener);
+            } catch (Exception ignored) {
+            }
         }
         if (worker != null) {
             worker.interrupt();
@@ -247,6 +263,7 @@ public class SyncService extends Service {
                 boolean changed = false;
                 SelfHeal.maybeHeal(this);
                 if (cfg.clipboard()) {
+                    changed |= pushLocalClipboardIfChanged();
                     changed |= syncClipboard();
                 }
                 if (cfg.files()) {
@@ -510,6 +527,72 @@ public class SyncService extends Service {
 
     // ---------------------------------------------------------------- clipboard
 
+    private void primeLocalClipboard() {
+        if (clipboard == null) {
+            return;
+        }
+        try {
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip != null) {
+                ClipState.lastSeenTimestamp = ClipState.clipTimestamp(clip);
+                clipPrimed = true;
+            }
+        } catch (SecurityException ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "clipboard prime failed", e);
+        }
+    }
+
+    private void onPrimaryClipChanged() {
+        if (cfg == null || !cfg.configured() || !cfg.clipboard() || clipboard == null) {
+            return;
+        }
+        if (SystemClock.elapsedRealtime() - ClipState.lastSelfWriteAt < 1200) {
+            return;
+        }
+        try {
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) {
+                return;
+            }
+            ClipState.lastSeenTimestamp = ClipState.clipTimestamp(clip);
+            clipPrimed = true;
+            ClipState.pushAuto(this, cfg, clip, null);
+        } catch (SecurityException ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "clipboard listener read failed", e);
+        }
+    }
+
+    private boolean pushLocalClipboardIfChanged() {
+        if (clipboard == null || SystemClock.elapsedRealtime() - ClipState.lastSelfWriteAt < 1200) {
+            return false;
+        }
+        try {
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) {
+                return false;
+            }
+            long ts = ClipState.clipTimestamp(clip);
+            if (!clipPrimed) {
+                ClipState.lastSeenTimestamp = ts;
+                clipPrimed = true;
+                return false;
+            }
+            if (ts != 0 && ts == ClipState.lastSeenTimestamp) {
+                return false;
+            }
+            ClipState.lastSeenTimestamp = ts;
+            return ClipState.pushNow(this, cfg, clip);
+        } catch (SecurityException ignored) {
+            // Expected on devices without ADB READ_CLIPBOARD grant; foreground/tile/bridge still pushes.
+            return false;
+        } catch (Exception e) {
+            Log.w(TAG, "clipboard poll failed", e);
+            return false;
+        }
+    }
+
     private boolean syncClipboard() throws Exception {
         JSONObject clip = new JSONObject(Api.get(cfg, "/api/clip"));
         String kind = clip.optString("kind", "");
@@ -622,6 +705,7 @@ public class SyncService extends Service {
             if (text != null && text.length() > 0) {
                 String value = text.toString();
                 Api.postText(cfg, value);
+                ClipState.lastSeenTimestamp = ClipState.clipTimestamp(clip);
                 ClipState.lastPushed = value;
                 ClipState.lastApplied = "";
                 publish("Clipboard sent to the PC", true);
