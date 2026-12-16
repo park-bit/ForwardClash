@@ -706,11 +706,17 @@
   $('homeRefreshClip').onclick = () => refreshClip().then(() => say('Clipboard synced'));
   $('clipSendBtn').onclick = async () => {
     const text = $('clipOut').value.trim();
-    if (!text) return;
-    await apiJson('/api/clip', { text });
-    $('clipOut').value = '';
-    say('Pushed to PC and phone clipboard');
-    refreshClip();
+    if (!text) {
+      $('clipOut').focus();
+      say('Enter text to push', 'err');
+      return;
+    }
+    try {
+      await apiJson('/api/clip', { text });
+      $('clipOut').value = '';
+      say('Pushed to PC and phone clipboard');
+      refreshClip();
+    } catch (e) { say(e.message, 'err'); }
   };
   $('clipPicInput').onchange = async e => {
     const f = e.target.files[0];
@@ -749,11 +755,22 @@
       $('clipSendBtn').click();
     } else if (navigator.clipboard && navigator.clipboard.readText) {
       navigator.clipboard.readText().then(t => {
-        if (!t) { $('clipOut').focus(); return; }
-        apiJson('/api/clip', { text: t }).then(() => { say('Sent clipboard to phone'); refreshClip(); });
-      }).catch(() => $('clipOut').focus());
+        if (!t) {
+          $('clipOut').focus();
+          say('Clipboard is empty; type text to push');
+          return;
+        }
+        apiJson('/api/clip', { text: t })
+          .then(() => { say('Sent clipboard to phone'); refreshClip(); })
+          .catch(e => say(e.message, 'err'));
+      }).catch(() => {
+        refreshClip().catch(() => {});
+        $('clipOut').focus();
+        say('Paste text in Clipboard bridge to push');
+      });
     } else {
       $('clipOut').focus();
+      say('Paste text in Clipboard bridge to push');
     }
   };
   let ringingPhone = false;
@@ -762,53 +779,74 @@
     $('btnRingPhone').classList.toggle('active', ringingPhone);
     $('qaRingLabel').textContent = ringingPhone ? 'Stop ringing' : 'Find phone';
     apiJson('/api/phone/ring', ringingPhone ? ringPayload() : ringPayload({ stop: true }))
-      .then(() => say(ringingPhone ? 'Ringing phone' : 'Stopped ringing'));
+      .then(() => say(ringingPhone ? 'Ringing phone' : 'Stopped ringing'))
+      .catch(e => say(e.message, 'err'));
   };
   $('btnStopRing').onclick = () => {
     ringingPhone = false;
     $('btnRingPhone').classList.remove('active');
     $('qaRingLabel').textContent = 'Find phone';
-    apiJson('/api/phone/ring', ringPayload({ stop: true })).then(() => say('Muted ringing'));
+    apiJson('/api/phone/ring', ringPayload({ stop: true }))
+      .then(() => say('Muted ringing'))
+      .catch(e => say(e.message, 'err'));
   };
 
   document.querySelectorAll('[data-ptoggle]').forEach(btn => {
     btn.onclick = async () => {
       const wasOn = btn.classList.contains('on');
       if (btn.dataset.ptoggle !== 'ringer') btn.classList.toggle('on', !wasOn);
-      await apiJson('/api/phone/toggle', { kind: btn.dataset.ptoggle, value: btn.dataset.val || 'toggle' });
-      say('Sent ' + btn.dataset.ptoggle);
+      try {
+        await apiJson('/api/phone/toggle', ringPayload({ kind: btn.dataset.ptoggle, value: btn.dataset.val || 'toggle' }));
+        say('Sent ' + btn.dataset.ptoggle);
+      } catch (e) {
+        if (btn.dataset.ptoggle !== 'ringer') btn.classList.toggle('on', wasOn);
+        say(e.message, 'err');
+      }
     };
   });
   $('volSlider').oninput = e => { $('volValLbl').textContent = e.target.value; };
-  $('volSlider').onchange = e => apiJson('/api/phone/toggle', { kind: 'volume', value: Number(e.target.value) });
+  $('volSlider').onchange = e => apiJson('/api/phone/toggle', ringPayload({ kind: 'volume', value: Number(e.target.value) })).catch(err => say(err.message, 'err'));
   $('briSlider').oninput = e => { $('briValLbl').textContent = Math.round((Number(e.target.value) / 255) * 100) + '%'; };
-  $('briSlider').onchange = e => apiJson('/api/phone/toggle', { kind: 'brightness', value: Number(e.target.value) });
+  $('briSlider').onchange = e => apiJson('/api/phone/toggle', ringPayload({ kind: 'brightness', value: Number(e.target.value) })).catch(err => say(err.message, 'err'));
 
   $('handoffPhoneBtn').onclick = () => {
     const url = $('handoffUrl').value.trim();
-    if (url) apiJson('/api/handoff', { url, target: 'phone' }).then(() => say('Opened on phone'));
+    if (!url) { $('handoffUrl').focus(); say('Enter a URL first', 'err'); return; }
+    apiJson('/api/handoff', { url, target: 'phone' }).then(() => say('Opened on phone')).catch(e => say(e.message, 'err'));
   };
   $('handoffPcBtn').onclick = () => {
     const url = $('handoffUrl').value.trim();
-    if (url) apiJson('/api/handoff', { url, target: 'pc' }).then(() => say('Opened on PC'));
+    if (!url) { $('handoffUrl').focus(); say('Enter a URL first', 'err'); return; }
+    apiJson('/api/handoff', { url, target: 'pc' }).then(() => say('Opened on PC')).catch(e => say(e.message, 'err'));
   };
 
   document.querySelectorAll('[data-mact]').forEach(btn => {
-    btn.onclick = () => apiJson('/api/media/cmd', { target: btn.dataset.mtarget, action: btn.dataset.mact }).then(() => say('Media command sent'));
+    btn.onclick = () => {
+      const payload = { target: btn.dataset.mtarget, action: btn.dataset.mact };
+      const dev = selectedDevice();
+      if (payload.target === 'phone' && dev && dev.deviceId) payload.deviceId = dev.deviceId;
+      apiJson('/api/media/cmd', payload).then(() => say('Media command sent')).catch(e => say(e.message, 'err'));
+    };
   });
   function renderPhoneMedia(map) {
-    const items = Object.values(map || {});
-    if (!items.length) return;
-    const m = items[0];
+    const dev = selectedDevice();
+    const m = (dev && dev.deviceId && map && map[dev.deviceId]) || Object.values(map || {})[0];
+    if (!m || (!m.title && !m.artist && !m.package && !m.app)) {
+      $('pmTitle').textContent = 'Nothing playing';
+      $('pmArtist').textContent = 'Phone player';
+      $('pmSourceBadge').textContent = 'PHONE';
+      return;
+    }
+    const pkg = m.package ? String(m.package).split('.').pop() : '';
     $('pmTitle').textContent = m.title || 'Nothing playing';
     $('pmArtist').textContent = m.artist || 'Phone player';
-    $('pmSourceBadge').textContent = (m.app || 'PHONE').toUpperCase();
+    $('pmSourceBadge').textContent = (m.app || pkg || 'PHONE').toUpperCase();
   }
 
-  $('camSnapBtn').onclick = () => apiJson('/api/camera/request', { mode: 'photo' }).then(() => say('Requested camera shot'));
-  $('camScanBtn').onclick = e => { e.stopPropagation(); apiJson('/api/camera/request', { mode: 'scan' }).then(() => say('Requested document scan')); };
+  $('camSnapBtn').onclick = () => apiJson('/api/camera/request', { mode: 'photo' }).then(() => say('Requested camera shot')).catch(e => say(e.message, 'err'));
+  $('camScanBtn').onclick = e => { e.stopPropagation(); apiJson('/api/camera/request', { mode: 'scan' }).then(() => say('Requested document scan')).catch(err => say(err.message, 'err')); };
   $('qaWebcamBtn').onclick = () => { switchTab('mirror'); document.querySelector('.app-sub-tab[data-apane="camera"]').click(); $('webcamStartBtn').click(); };
-  $('voiceRecBtn').onclick = e => { e.stopPropagation(); apiJson('/api/camera/request', { mode: 'voice' }).then(() => say('Requested voice note')); };
+  $('voiceRecBtn').onclick = e => { e.stopPropagation(); apiJson('/api/camera/request', { mode: 'voice' }).then(() => say('Requested voice note')).catch(err => say(err.message, 'err')); };
 
   $('homeTypeToggleBtn').onclick = () => {
     const drw = $('homeTypeDrawer');
@@ -1662,15 +1700,17 @@
   $('typePastePcBtn').onclick = () => apiJson('/api/clip').then(c => { if (c.text) $('typePhoneBox').value = c.text; });
 
   $('webcamStartBtn').onclick = async () => {
-    await apiJson('/api/camera/request', { mode: 'webcam_start' });
-    $('webcamWrap').hidden = false;
-    clearInterval(webcamTimer);
-    webcamTimer = setInterval(() => loadAuthImg($('webcamImg'), '/api/webcam/frame.jpg?ts=' + Date.now()), 250);
+    try {
+      await apiJson('/api/camera/request', { mode: 'webcam_start' });
+      $('webcamWrap').hidden = false;
+      clearInterval(webcamTimer);
+      webcamTimer = setInterval(() => loadAuthImg($('webcamImg'), '/api/webcam/frame.jpg?ts=' + Date.now()), 250);
+    } catch (e) { say(e.message, 'err'); }
   };
   $('webcamStopBtn').onclick = async () => {
     clearInterval(webcamTimer);
     $('webcamWrap').hidden = true;
-    await apiJson('/api/camera/request', { mode: 'webcam_stop' });
+    await apiJson('/api/camera/request', { mode: 'webcam_stop' }).catch(e => say(e.message, 'err'));
   };
   $('webcamSnapBtn').onclick = () => {
     const img = $('webcamImg');
@@ -1901,8 +1941,8 @@
     });
   }
   $('procSearch').oninput = renderProcs;
-  $('pcLockBtn').onclick = () => apiJson('/api/pc/power', { action: 'lock' }).then(() => say('PC locked'));
-  $('pcSleepBtn').onclick = () => apiJson('/api/pc/power', { action: 'sleep' });
+  $('pcLockBtn').onclick = () => apiJson('/api/pc/power', { action: 'lock' }).then(() => say('PC locked')).catch(e => say(e.message, 'err'));
+  $('pcSleepBtn').onclick = () => apiJson('/api/pc/power', { action: 'sleep' }).catch(e => say(e.message, 'err'));
 
   function renderTasks(tasks) {
     const box = $('tasksList');
@@ -1944,7 +1984,7 @@
     const capabilities = [
       { title: 'Clipboard sync', ok: true, note: 'Instant text, images, URLs, and 45s OTP timer' },
       { title: 'Notifications bridge', ok: perms.notifications !== false, note: 'App filters, inline reply, OTP detection' },
-      { title: 'Messages & SMS', ok: perms.sms !== false, note: 'Split inbox, new SMS, MMS file attach' },
+      { title: 'Messages & SMS', ok: perms.messages !== false, note: 'Split inbox, new SMS, MMS file attach' },
       { title: 'Calls & Contacts', ok: perms.calls !== false, note: 'Live call banner, audio controls, dialer' },
       { title: 'Photos & Files', ok: perms.photos !== false, note: 'Day-grouped gallery, multi-select, /sdcard' },
       { title: 'Apps & Mirroring', ok: Boolean(activeDev && (activeDev.adb || activeDev.usb)), note: 'Single app windows, scrcpy presets, .apk drop' },
@@ -1987,18 +2027,21 @@
     clear(box);
     let okCount = 0;
     (d.checks || []).forEach(c => {
-      if (c.ok) okCount++;
+      const ok = c.status ? c.status === 'ok' : Boolean(c.ok);
+      if (ok) okCount++;
       const row = el('div', 'row-item');
       const info = el('div', 'row-info');
-      info.appendChild(el('strong', '', `${c.ok ? '[OK]' : '[CHECK]'} ${c.label || c.id}`));
+      info.appendChild(el('strong', '', `${ok ? '[OK]' : '[CHECK]'} ${c.title || c.label || c.id}`));
       info.appendChild(el('span', '', c.detail || ''));
       row.appendChild(info);
       if (c.fix) {
         const fb = el('button', 'primary sm', c.fixLabel || 'Fix');
         fb.onclick = async () => {
-          const r = await apiJson('/api/doctor/fix', { fix: c.fix });
-          say(r.message || 'Done');
-          loadDoctor();
+          try {
+            const r = await apiJson('/api/doctor/fix', { fix: c.fix });
+            say(r.message || 'Done');
+            loadDoctor();
+          } catch (e) { say(e.message, 'err'); }
         };
         row.appendChild(fb);
       }
@@ -2073,16 +2116,19 @@
       const cur = d.permissions || perms[key] || {};
       const fields = [
         ['clipboard', 'Clipboard Sync'], ['files', 'Files & Transfers'], ['notifications', 'Notifications'],
-        ['sms', 'Messages & SMS'], ['calls', 'Calls & Dialer'], ['photos', 'Photo Gallery'],
-        ['mirroring', 'Screen Mirror & Apps'], ['remoteInput', 'Mouse, Keys & Deck']
+        ['messages', 'Messages & SMS'], ['calls', 'Calls & Dialer'], ['photos', 'Photo Gallery'],
+        ['media', 'Media Controls'], ['commands', 'Custom Shell Commands'],
+        ['remoteInput', 'Mouse, Keys & Deck'], ['cameraMic', 'Camera & Mic']
       ];
       fields.forEach(([fk, fl]) => {
         const lbl = el('label', 'toggle-line');
         lbl.appendChild(el('span', '', fl));
         const cb = el('input');
         cb.type = 'checkbox';
-        cb.checked = cur[fk] !== false && (fk !== 'remoteInput' || cur[fk] === true);
-        cb.onchange = () => apiJson('/api/permissions', { deviceId: key, [fk]: cb.checked }).then(() => refreshAll());
+        cb.checked = cur[fk] !== false && ((fk !== 'remoteInput' && fk !== 'commands' && fk !== 'cameraMic') || cur[fk] === true);
+        cb.onchange = () => apiJson('/api/permissions', { deviceId: key, [fk]: cb.checked })
+          .then(() => refreshAll())
+          .catch(e => { cb.checked = !cb.checked; say(e.message, 'err'); });
         lbl.appendChild(cb);
         card.appendChild(lbl);
       });
@@ -2091,24 +2137,26 @@
   }
 
   $('savePrefsBtn').onclick = async () => {
-    await apiJson('/api/prefs', {
-      theme: document.documentElement.dataset.theme,
-      mode: document.documentElement.dataset.mode,
-      seed: document.documentElement.dataset.seed,
-      incognitoClipboard: $('pIncognito').checked,
-      clipboardHistoryEnabled: $('pClipHist').checked,
-      autoCopyOtp: $('pAutoOtp').checked,
-      clearCopiedOtp: $('pClearOtp').checked,
-      syncPasswords: $('pSyncPass').checked,
-      copyReceivedFiles: $('pCopyRecv').checked,
-      desktopNotifications: $('pDesktopToasts').checked,
-      islandEnabled: $('pIsland').checked,
-      mediaDuringCall: $('pPauseCall').checked ? 'pause' : 'nothing',
-      allowPcFiles: $('pAllowPcFiles').checked,
-      localsendEnabled: $('pLocalSend').checked,
-      photoBackupDir: $('pBackupDir').value.trim()
-    });
-    say('Saved settings');
+    try {
+      await apiJson('/api/prefs', {
+        theme: document.documentElement.dataset.theme,
+        mode: document.documentElement.dataset.mode,
+        seed: document.documentElement.dataset.seed,
+        incognitoClipboard: $('pIncognito').checked,
+        clipboardHistoryEnabled: $('pClipHist').checked,
+        autoCopyOtp: $('pAutoOtp').checked,
+        clearCopiedOtp: $('pClearOtp').checked,
+        syncPasswords: $('pSyncPass').checked,
+        copyReceivedFiles: $('pCopyRecv').checked,
+        desktopNotifications: $('pDesktopToasts').checked,
+        islandEnabled: $('pIsland').checked,
+        mediaDuringCall: $('pPauseCall').checked ? 'pause' : 'nothing',
+        allowPcFiles: $('pAllowPcFiles').checked,
+        localsendEnabled: $('pLocalSend').checked,
+        photoBackupDir: $('pBackupDir').value.trim()
+      });
+      say('Saved settings');
+    } catch (e) { say(e.message, 'err'); }
   };
 
   $('addExclBtn').onclick = async () => {
@@ -2116,9 +2164,11 @@
     if (!exe) return;
     const list = (prefsCache.excludedApps || []).slice();
     list.push({ exe, mode: 'excluded' });
-    await apiJson('/api/prefs', { excludedApps: list });
-    $('exclExeInput').value = '';
-    refreshAll();
+    try {
+      await apiJson('/api/prefs', { excludedApps: list });
+      $('exclExeInput').value = '';
+      refreshAll();
+    } catch (e) { say(e.message, 'err'); }
   };
   $('addWolBtn').onclick = async () => {
     const name = $('wolNameInput').value.trim();
@@ -2126,10 +2176,12 @@
     if (!name || !mac) return;
     const list = (prefsCache.wolTargets || []).slice();
     list.push({ name, mac });
-    await apiJson('/api/prefs', { wolTargets: list });
-    $('wolNameInput').value = '';
-    $('wolMacInput').value = '';
-    refreshAll();
+    try {
+      await apiJson('/api/prefs', { wolTargets: list });
+      $('wolNameInput').value = '';
+      $('wolMacInput').value = '';
+      refreshAll();
+    } catch (e) { say(e.message, 'err'); }
   };
 
   function renderRules(rules) {
