@@ -4,6 +4,10 @@
   const $ = id => document.getElementById(id);
   const TOKEN_KEY = 'forwardclash.token';
   const DEVICE_KEY = 'forwardclash.deviceId';
+  const initialParams = new URLSearchParams(location.search);
+  const initialTab = initialParams.get('tab');
+  const initialShelf = initialParams.get('shelf') === '1';
+  const initialPalette = initialParams.get('palette') === '1';
 
   let token = '';
   let pollTimer = null;
@@ -172,6 +176,14 @@
     setStatus('err', 'Locked');
   }
 
+  function applyInitialRoute() {
+    if (initialTab && document.getElementById('tab-' + initialTab)) {
+      switchTab(initialTab);
+    }
+    if (initialShelf) openShelf();
+    if (initialPalette) openPalette();
+  }
+
   function activateSession() {
     $('auth').hidden = true;
     clearInterval(pollTimer);
@@ -182,6 +194,7 @@
     pollTimer = setInterval(() => {
       if (document.visibilityState === 'visible') refreshAll();
     }, 3000);
+    applyInitialRoute();
   }
 
   async function submitPairRequest() {

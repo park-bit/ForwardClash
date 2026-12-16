@@ -643,11 +643,12 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     #[cfg(windows)]
     {
-        // The native window owns the main thread and blocks here while the
-        // process lives. When it cannot start, the browser companion opens so
-        // the PC side keeps working.
-        let force_browser = std::env::var("FORWARDCLASH_WEB").is_ok();
-        if !force_browser {
+        // The web companion is the default interface. Clicking the tray icon
+        // opens or raises it in its own app window. The native egui window
+        // stays available through FORWARDCLASH_NATIVE for comparison.
+        let use_native = std::env::var("FORWARDCLASH_NATIVE").is_ok()
+            && std::env::var("FORWARDCLASH_WEB").is_err();
+        if use_native {
             let started = desktop::run_main(&app, &url, minimized);
             if !started && !minimized {
                 let open_url = local_url.clone();
@@ -660,7 +661,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let open_url = local_url.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(120));
-                let _ = platform::open_url(&open_url);
+                tray::open_desktop_app(&open_url);
             });
         }
     }

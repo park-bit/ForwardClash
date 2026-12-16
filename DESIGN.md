@@ -109,8 +109,8 @@ companion. Numbers in a column are tabular.
 
 | Surface | Where | Brief |
 |---|---|---|
-| Hub window | `src/desktop/` | Operate. Native egui, static acrylic backdrop, rail navigation, one accent action per page, keyboard complete. |
-| Web companion | `src/ui/` | Operate, mobile first. Served from the binary, works one-handed, 44 px targets, no horizontal scroll, same tokens. |
+| Hub window | `src/desktop/` | Operate. Optional native egui, static acrylic backdrop, rail navigation, one accent action per page, keyboard complete. |
+| Web companion | `src/ui/` | Operate, mobile first, and the default PC hub. Served from the binary, works one-handed, 44 px targets, no horizontal scroll, same tokens. |
 | Android companion | `android/` | Operate. Programmatic layouts, dark, plum accent, large targets, permission states explained in place. |
 | Tray | `src/tray.rs` | Native Windows menu, icon only. Left click opens or raises the hub; the menu holds Open and Quit. |
 

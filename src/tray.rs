@@ -3,6 +3,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::devices::DeviceView;
 use crate::{qr_svg, App};
@@ -64,6 +65,7 @@ const DT_SINGLELINE: u32 = 0x0000_0020;
 const SW_HIDE: i32 = 0;
 const SW_SHOWNORMAL: i32 = 1;
 const SW_SHOW: i32 = 5;
+const SW_RESTORE: i32 = 9;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SPI_GETWORKAREA: u32 = 0x0030;
@@ -146,6 +148,7 @@ static PANEL_HWND: AtomicIsize = AtomicIsize::new(0);
 static PANEL_W: AtomicIsize = AtomicIsize::new(336);
 static PANEL_H: AtomicIsize = AtomicIsize::new(500);
 static BG_BRUSH: AtomicIsize = AtomicIsize::new(0);
+static WEB_UI_LAUNCH: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[repr(C)]
 struct Guid {
@@ -280,9 +283,14 @@ extern "system" {
     fn SetTextColor(hdc: *mut c_void, color: u32) -> u32;
 }
 
+type EnumWindowsProc = unsafe extern "system" fn(hwnd: *mut c_void, l_param: isize) -> i32;
+
 #[link(name = "user32")]
 extern "system" {
     fn AppendMenuW(menu: *mut c_void, flags: u32, new_item_id: usize, new_item: *const u16) -> i32;
+    fn EnumWindows(callback: Option<EnumWindowsProc>, l_param: isize) -> i32;
+    fn GetClassNameW(hwnd: *mut c_void, buffer: *mut u16, max_count: i32) -> i32;
+    fn GetWindowTextW(hwnd: *mut c_void, buffer: *mut u16, max_count: i32) -> i32;
     fn CreateIconFromResourceEx(
         presbits: *const u8,
         res_size: u32,
@@ -327,6 +335,7 @@ extern "system" {
     fn GetMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32) -> i32;
     fn InvalidateRect(hwnd: *mut c_void, rect: *const Rect, erase: i32) -> i32;
     fn IsDialogMessageW(dlg: *mut c_void, msg: *const Msg) -> i32;
+    fn IsIconic(hwnd: *mut c_void) -> i32;
     fn IsWindowVisible(hwnd: *mut c_void) -> i32;
     fn LoadIconW(instance: *mut c_void, icon_name: *const u16) -> *mut c_void;
     fn MessageBoxW(hwnd: *mut c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
@@ -481,9 +490,94 @@ fn open_shell(target: &str) {
     }
 }
 
+struct WebWindowSearch {
+    found: *mut c_void,
+}
+
+unsafe extern "system" fn find_web_window(hwnd: *mut c_void, l_param: isize) -> i32 {
+    let search = &mut *(l_param as *mut WebWindowSearch);
+    // SAFETY: EnumWindows passes a live top-level handle and our own search struct.
+    if IsWindowVisible(hwnd) == 0 {
+        return 1;
+    }
+    let mut class = [0u16; 64];
+    let class_len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+    if class_len <= 0 {
+        return 1;
+    }
+    let class = String::from_utf16_lossy(&class[..class_len as usize]);
+    if class != "Chrome_WidgetWin_1" && class != "MozillaWindowClass" {
+        return 1;
+    }
+    let mut title = [0u16; 256];
+    let title_len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+    if title_len <= 0 {
+        return 1;
+    }
+    let title = String::from_utf16_lossy(&title[..title_len as usize]);
+    if title.starts_with("ForwardClash") {
+        search.found = hwnd;
+        return 0;
+    }
+    1
+}
+
+fn web_window() -> *mut c_void {
+    let mut search = WebWindowSearch { found: null_mut() };
+    // SAFETY: callback only reads the window and writes to the stack-owned search value.
+    unsafe {
+        EnumWindows(Some(find_web_window), &mut search as *mut _ as isize);
+    }
+    search.found
+}
+
+fn focus_web_ui() -> bool {
+    let hwnd = web_window();
+    if hwnd.is_null() {
+        return false;
+    }
+    // SAFETY: hwnd came from EnumWindows and is used on the tray thread.
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        SetForegroundWindow(hwnd);
+    }
+    true
+}
+
+fn is_routed_url(url: &str) -> bool {
+    let query = url
+        .split('#')
+        .next()
+        .unwrap_or(url)
+        .split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("");
+    query.split('&').any(|pair| {
+        let key = pair.split('=').next().unwrap_or("");
+        matches!(key, "tab" | "shelf" | "palette")
+    })
+}
+
 pub fn open_desktop_app(url: &str) {
     if super::desktop::request_show() {
         return;
+    }
+    let routed = is_routed_url(url);
+    if !routed && focus_web_ui() {
+        return;
+    }
+    {
+        let mut last = WEB_UI_LAUNCH.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = *last {
+            if at.elapsed() < Duration::from_millis(1200) {
+                return;
+            }
+        }
+        *last = Some(Instant::now());
     }
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     for env_var in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
@@ -790,7 +884,7 @@ fn show_menu(hwnd: *mut c_void) {
         };
 
         let items = [
-            (MF_STRING, CMD_OPEN_UI, "Open ForwardClash Hub"),
+            (MF_STRING, CMD_OPEN_UI, "Open ForwardClash"),
             (MF_STRING, CMD_SHOW_QR, "Show QR code (pair phone)"),
             (MF_STRING, CMD_RING, "Ring phone (Find my phone)"),
             (MF_STRING, CMD_OPEN_TIMELINE, "Timeline and history"),
@@ -864,7 +958,7 @@ fn button_label(id: usize) -> &'static str {
     match id {
         CMD_DEV_DISCONNECT => "Disconnect",
         CMD_DEV_REMOVE => "Remove",
-        CMD_OPEN_UI => "Open ForwardClash Hub",
+        CMD_OPEN_UI => "Open ForwardClash",
         CMD_SHOW_QR => "Show pairing QR code",
         CMD_OPEN_RECEIVED => "Open received folder",
         CMD_OPEN_SEND => "Open send folder",
@@ -1593,41 +1687,6 @@ fn refresh_panel(hwnd: *mut c_void) {
     }
 }
 
-fn toggle_panel() {
-    let hwnd = PANEL_HWND.load(Ordering::Relaxed) as *mut c_void;
-    if hwnd.is_null() {
-        return;
-    }
-    // SAFETY: Win32 window visibility and work-area positioning on the tray thread.
-    unsafe {
-        if IsWindowVisible(hwnd) != 0 {
-            ShowWindow(hwnd, SW_HIDE);
-            return;
-        }
-        refresh_panel(hwnd);
-        if let Some(state) = STATE.get() {
-            let app = state.app.clone();
-            std::thread::spawn(move || crate::devices::refresh_adb(&app));
-        }
-        let win_w = PANEL_W.load(Ordering::Relaxed) as i32;
-        let win_h = PANEL_H.load(Ordering::Relaxed) as i32;
-        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
-        let mut area = Rect {
-            left: 0,
-            top: 0,
-            right: 1280,
-            bottom: 720,
-        };
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area, 0);
-        let margin = scale(dpi, 12);
-        let x = (area.right - win_w - margin).max(area.left);
-        let y = (area.bottom - win_h - margin).max(area.top);
-        SetWindowPos(hwnd, null_mut(), x, y, win_w, win_h, SWP_NOZORDER);
-        ShowWindow(hwnd, SW_SHOWNORMAL);
-        SetForegroundWindow(hwnd);
-    }
-}
-
 fn handle_command(cmd: usize, from_panel: bool) {
     let Some(state) = STATE.get() else { return };
     match cmd {
@@ -1767,15 +1826,13 @@ unsafe extern "system" fn wnd_proc(
 ) -> isize {
     match msg {
         WM_TRAY => {
-            if l_param == WM_LBUTTONUP {
-                toggle_panel();
-            } else if l_param == WM_RBUTTONUP {
-                show_menu(hwnd);
-            } else if l_param == WM_LBUTTONDBLCLK {
+            if l_param == WM_LBUTTONUP || l_param == WM_LBUTTONDBLCLK {
                 if let Some(state) = STATE.get() {
                     hide_panel();
                     open_desktop_app(&local_app_url(state));
                 }
+            } else if l_param == WM_RBUTTONUP {
+                show_menu(hwnd);
             }
             0
         }
@@ -1886,7 +1943,23 @@ pub fn spawn(app: Arc<App>, url: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DrawItemStruct, NotifyIconDataW};
+    use super::{is_routed_url, DrawItemStruct, NotifyIconDataW};
+
+    #[test]
+    fn tray_routes_are_detected() {
+        assert!(!is_routed_url(
+            "http://127.0.0.1:8765/?t=0123456789abcdef#0123456789abcdef"
+        ));
+        assert!(is_routed_url(
+            "http://127.0.0.1:8765/?tab=settings&t=0123456789abcdef#0123456789abcdef"
+        ));
+        assert!(is_routed_url(
+            "http://127.0.0.1:8765/?shelf=1&t=0123456789abcdef#0123456789abcdef"
+        ));
+        assert!(is_routed_url(
+            "http://127.0.0.1:8765/?palette=1&t=0123456789abcdef#0123456789abcdef"
+        ));
+    }
 
     #[test]
     fn notify_icon_data_matches_win32_layout() {

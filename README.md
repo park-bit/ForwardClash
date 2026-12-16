@@ -4,7 +4,7 @@
 
 [![build](https://github.com/park-bit/ForwardClash/actions/workflows/build.yml/badge.svg)](https://github.com/park-bit/ForwardClash/actions/workflows/build.yml)
 
-Phone <-> PC over the same Wi-Fi. One small Windows binary opens a native desktop window and runs quietly in the system tray; connect any phone in one click without typing tokens or URL hashes.
+Phone <-> PC over the same Wi-Fi. One small Windows binary runs quietly in the system tray and opens the web hub in its own app window when you click the tray icon; connect any phone in one click without typing tokens or URL hashes.
 
 Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring (`scrcpy`), with no cloud account.
 
@@ -39,7 +39,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 | --- | --- | --- |
 | Account & cloud | None (direct HTTP over local LAN or phone hotspot) | Requires Microsoft account and cloud pairing |
 | Mobile hotspot | Works directly when the PC connects to the phone's Wi-Fi hotspot | Often requires router Wi-Fi and Bluetooth proximity |
-| Pairing flow | Click the phone name in the Windows tray (no codes or hashes) | Microsoft sign-in and multi-step permission prompts |
+| Pairing flow | Click the phone name in the ForwardClash hub (no codes or hashes) | Microsoft sign-in and multi-step permission prompts |
 | Screen mirroring | Wireless 60 FPS `scrcpy` on any Android device | Screen projection restricted to select OEM phones |
 | Screenshots & clipboard | Two-way text + full PNG screenshots across PC and Android | Text + limited recent photo roll sync |
 | Large file transfers | Direct-to-disk streaming via `Send files` tile or Android Share | Drag-and-drop limited by phone OEM support |
@@ -47,7 +47,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 
 ## Features
 
-- **Native desktop window:** egui window with a translucent Acrylic backdrop, ambient gradient, one accent colour, hand-drawn icons and no webview. Home, Clipboard, Files, Messages, Notifications and Settings panels talk to the local server. Closing hides to the tray; `FORWARDCLASH_WEB` opens the browser companion instead.
+- **Default web hub:** The bundled web companion is the default interface, opened as its own app window when you click the ForwardClash tray icon (or at launch when not started minimized). It uses the plum design tokens, works on narrow phone screens, and keeps keyboard focus rings and 44 px touch targets. The native egui window remains available with `FORWARDCLASH_NATIVE`.
 - **Connectivity & pairing:** One-click connect by phone name across router Wi-Fi, mobile hotspot, or USB ADB (`adb reverse`), with Connection Doctor diagnostics and ADB permission helper for Android 15+ OTPs.
 - **Notifications & OTPs:** Live phone notification mirror with app grouping, inline replies, action buttons, 2-way dismiss sync, notification history, and automatic OTP code detection.
 - **Messages, calls & contacts:** Read and send SMS threads, reply to chat notifications, browse phone contacts, see incoming call banners with Answer/Decline/Hang Up/Mute/Speaker controls, place calls from the PC dialer, and auto-pause PC media during ringing.
@@ -55,7 +55,7 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
 - **Photos, storage & files:** Stream phone camera roll, screenshots, and albums with full-resolution viewer, browse phone folders over Wi-Fi/USB, share folders directly to `Downloads\ForwardClash\received`, send from File Explorer `Send to -> ForwardClash Phone`, optional LocalSend v2 LAN discovery, and opt-in PC folder browsing from phone.
 - **Screen mirroring, apps & camera:** Wireless and USB `scrcpy` mirroring with 60/120 FPS presets and recording, standalone phone app windows (`--new-display --start-app`), Type on Phone through the accessibility bridge or `adb shell input text` when the bridge is off, Continuity Camera + B&W document scan to PC clipboard, Voice Recorder, and live phone webcam preview.
 - **Remote control & Stream Deck:** Native Android Touchpad, Gyroscope Air Mouse, Remote Keyboard, Voice Dictation, Presentation remote (volume buttons change slides), interactive Live PC Screen view, customizable macro Deck, Find My Phone alarm ring, Lock/Sleep PC, Wake-on-LAN, and `forwardclash notify-when` CLI task alerts.
-- **Productivity & multi-OS:** Cross-device searchable Timeline, Command Palette (`Ctrl+Alt+Space` / `Ctrl+K`), slide-out Edge Shelf (`Ctrl+Alt+S`), Windows tray control panel + native notifications, and macOS release builds.
+- **Productivity & multi-OS:** Cross-device searchable Timeline, Command Palette (`Ctrl+Alt+Space` / `Ctrl+K`), slide-out Edge Shelf (`Ctrl+Alt+S`), Windows tray launcher + native notifications, and macOS release builds.
 
 ## Quick start
 
@@ -66,15 +66,15 @@ Clipboard, pictures, files, live PC stats, and wireless Android screen mirroring
    - **`ForwardClash.exe`:** standalone single binary (auto-installs `Genymobile.scrcpy` via `winget` on first mirror launch if missing).
 3. Launch ForwardClash. If Windows SmartScreen appears, choose **More info -> Run anyway**.
 4. When Windows Firewall asks, allow **Private networks** (or allow `ForwardClash.exe` on Public networks if using a phone Wi-Fi hotspot; uses TCP port `8765` and UDP port `8766`).
-5. Click the ForwardClash icon in the Windows system tray to view discovered phones, folders, or launch mirroring.
+5. Click the ForwardClash icon in the Windows system tray to open or raise the ForwardClash web hub. Clicking it again brings the existing window back to the front.
 
 ## Connecting a phone (no hash required)
 
 - **Browser:** Open `http://<PC-IP>:8765` on your phone, then left-click the ForwardClash tray icon on your PC and click the phone's name under **Devices**. You can also scan the QR code from **Show pairing QR code**.
-- **PC browser:** Open `http://127.0.0.1:8765` (or click **Open in browser** in the tray panel). Localhost pairs automatically.
+- **PC browser:** Open `http://127.0.0.1:8765`, or right-click the tray icon and choose **Open ForwardClash**. Localhost pairs automatically.
 - **Android companion (`ForwardClashSync.apk`):**
   1. Install `ForwardClashSync.apk` and open **ForwardClash** on the phone.
-  2. It automatically searches your Wi-Fi for the PC and sends a connection request with your phone's name. Click your phone's name in the Windows tray panel (or Devices tab) to connect automatically.
+  2. It automatically searches your Wi-Fi for the PC and sends a connection request with your phone's name. Click your phone's name in the ForwardClash hub (or Devices card) to connect automatically.
   3. Optional: tap **Enable clipboard bridge** only if you need background clipboard capture or Type on Phone. It uses Accessibility, and Google Pay/BHIM refuse payments while it is on.
   4. Tap **Allow background (battery)** so Android does not pause background sync.
   5. Optional: pin Quick Settings tiles (**Screen mirror**, **Send files**, **Send clipboard**) and grant optional Notification, SMS, Call Log, Contacts, or All Files permissions only for the features you enable.

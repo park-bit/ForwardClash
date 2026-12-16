@@ -52,7 +52,8 @@ Cargo reads locked crate sources from `vendor/` through `.cargo/config.toml`. Th
 - Closing the window hides the Win32 handle during teardown, then parks the desktop loop. A tray request rebuilds the window and retains the selected phone for the session. An open window uses a three-second repaint tick for polling and toast expiry. The closed loop waits for a tray request.
 - Ring and Mirror are one-shot commands. The window holds an identical repeat for one second and five seconds. A second activation from one press would restart the ring or spawn a second scrcpy window. The hold keys on the endpoint plus the device ID, so a different phone is never dropped, and it applies only to those two endpoints.
 - The hub uses one accent action per page: Mirror in the header on Home, and each page's own submit or start action elsewhere. When no phone is selected and one is paired, the window selects it so Ring and Mirror have a target.
-- Set FORWARDCLASH_WEB to skip the native window and open the browser companion instead.
+- The web companion is the default interface. Clicking the tray icon opens it in a dedicated Edge or Chrome app window, or raises the existing window when one is already open. `FORWARDCLASH_NATIVE` still starts the native egui window, and `FORWARDCLASH_WEB` continues to force the browser path.
+- The companion reads `tab`, `shelf`, and `palette` query parameters on startup, so tray shortcuts and deep links open the Timeline, Settings, Clipboard Shelf, and Command Palette directly. Only routed actions open a new app window; a plain tray click reuses the existing one.
 
 ## Web companion
 

@@ -4,7 +4,7 @@
 
 ## Platform
 
-native desktop (Windows), web companion for phones
+web hub on Windows and phones, optional native desktop window
 
 ## Users
 
@@ -20,8 +20,8 @@ Unlike cloud messengers or multi-account sync tools, ForwardClash runs as a sing
 
 ## Operating Context
 
-- PC server with a native desktop window (`src/desktop/`, egui through eframe, Windows Acrylic backdrop) and a Windows tray icon (`src/tray.rs`, auto-start enabled by default). The window talks to the server over local HTTP (TCP `8765`, UDP discovery `8766`).
-- Phone companion: the same server serves `src/ui/` at `http://<lan-ip>:8765` for phones, plus the optional `ForwardClashSync.apk` with Quick Settings tiles (`Screen mirror`, `Send files`, `Send clipboard`) and the Android **Send to PC** share target. Set `FORWARDCLASH_WEB` to open the browser companion on the PC instead of the native window.
+- PC server with a Windows tray icon (`src/tray.rs`, auto-start enabled by default) and the web hub (`src/ui/`) as the default interface. Clicking the tray icon opens or raises the hub in its own Edge or Chrome app window. The optional native desktop window (`src/desktop/`, egui through eframe, Windows Acrylic backdrop) starts with `FORWARDCLASH_NATIVE`. Both interfaces talk to the server over local HTTP (TCP `8765`, UDP discovery `8766`).
+- Phone companion: the same server serves `src/ui/` at `http://<lan-ip>:8765` for phones, plus the optional `ForwardClashSync.apk` with Quick Settings tiles (`Screen mirror`, `Send files`, `Send clipboard`) and the Android **Send to PC** share target. `FORWARDCLASH_WEB` continues to force the web path.
 - Desktop mirroring relies on the bundled `adb` and `scrcpy` in `third_party/`.
 
 ## Capabilities and Constraints
@@ -37,7 +37,7 @@ Unlike cloud messengers or multi-account sync tools, ForwardClash runs as a sing
 
 ## Evidence on Hand
 
-- Working web companion in `src/ui/`, Windows tray UI in `src/tray.rs`, device discovery in `src/devices.rs`, Android companion in `android/`, and release pipeline in `.github/workflows/build.yml`.
+- Working web hub in `src/ui/`, Windows tray launcher in `src/tray.rs`, optional native window in `src/desktop/`, device discovery in `src/devices.rs`, Android companion in `android/`, and release pipeline in `.github/workflows/build.yml`.
 - No fabricated metrics, external user testimonials, or deployment claims.
 
 ## Product Principles
