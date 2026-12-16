@@ -89,7 +89,9 @@ final class PhoneBridge {
             if (nm != null) {
                 int dnd = nm.getCurrentInterruptionFilter();
                 out.put("dnd", dnd != NotificationManager.INTERRUPTION_FILTER_ALL);
+                out.put("dndAccess", nm.isNotificationPolicyAccessGranted());
             }
+            out.put("writeSettings", Settings.System.canWrite(ctx));
 
             try {
                 int bri = Settings.System.getInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
