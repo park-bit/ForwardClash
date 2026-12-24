@@ -22,13 +22,13 @@ import android.widget.TextView;
  */
 final class Ui {
     // Colour tokens
-    static final int BASE = 0xFF0B0D10;
-    static final int SURFACE = 0xFF13161C;
-    static final int RAISED = 0xFF262B36;
+    static final int BASE = 0xFF111113;
+    static final int SURFACE = 0xFF1A1A1D;
+    static final int RAISED = 0xFF212125;
     static final int HAIRLINE = 0x14FFFFFF; // rgb(255 255 255 / 8%)
-    static final int TEXT = 0xFFE8EFF3;
-    static final int TEXT_SECONDARY = 0xFFAEBAC4;
-    static final int TEXT_MUTED = 0xFF99A8B3;
+    static final int TEXT = 0xFFF5F4F1;
+    static final int TEXT_SECONDARY = 0xFFC3C2C9;
+    static final int TEXT_MUTED = 0xFFA6A5AE;
     static final int ACCENT = 0xFFE7A6C4;
     static final int ACCENT_HOVER = 0xFFF3C9DC;
     static final int ACCENT_STRONG = 0xFFB45C7E;
@@ -40,10 +40,10 @@ final class Ui {
     static final int DANGER_TINT = 0x1FE4776B;
 
     // Space and shape
-    static final int RADIUS_CARD = 18;
-    static final int RADIUS_CONTROL = 11;
-    static final int RADIUS_CHIP = 9;
-    static final int TOUCH = 44;
+    static final int RADIUS_CARD = 10;
+    static final int RADIUS_CONTROL = 6;
+    static final int RADIUS_CHIP = 5;
+    static final int TOUCH = 48;
     static final int GAP = 6;
 
     // Button kinds
@@ -118,7 +118,7 @@ final class Ui {
         TextView view = new TextView(context);
         view.setText(text);
         view.setTextColor(TEXT_SECONDARY);
-        view.setTextSize(11.5f);
+        view.setTextSize(13f);
         view.setTypeface(weight(400));
         view.setLineSpacing(0f, 1.45f);
         return view;
@@ -128,7 +128,7 @@ final class Ui {
         TextView view = new TextView(context);
         view.setText(text);
         view.setTextColor(TEXT_SECONDARY);
-        view.setTextSize(11.5f);
+        view.setTextSize(13f);
         view.setTypeface(Typeface.MONOSPACE);
         return view;
     }
@@ -136,7 +136,7 @@ final class Ui {
     static TextView errorText(Context context) {
         TextView view = new TextView(context);
         view.setTextColor(DANGER);
-        view.setTextSize(11.5f);
+        view.setTextSize(13f);
         view.setTypeface(weight(400));
         view.setLineSpacing(0f, 1.45f);
         view.setPadding(0, dp(context, 4), 0, 0);
@@ -188,7 +188,7 @@ final class Ui {
         Button button = new Button(context);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(13f);
+        button.setTextSize(14f);
         button.setTypeface(weight(500));
         button.setGravity(Gravity.CENTER);
         button.setStateListAnimator(null);
@@ -203,7 +203,7 @@ final class Ui {
     static Button compactButton(Context context, String label, int style) {
         Button button = button(context, label, style);
         button.setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10));
-        button.setMaxLines(1);
+        button.setMaxLines(2);
         return button;
     }
 

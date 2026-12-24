@@ -319,17 +319,48 @@
   }
 
   /* NAVIGATION */
+  // Custom file labels and selectable rows need keyboard activation too.
+  function enableKeys(item) {
+    item.tabIndex = 0;
+    item.addEventListener('keydown', e => {
+      if (e.target !== item || !['Enter', ' '].includes(e.key)) return;
+      e.preventDefault();
+      item.click();
+    });
+  }
+  document.querySelectorAll('label[role="button"]').forEach(enableKeys);
+
+  const rail = document.querySelector('.nav-list');
+  function updateRail() {
+    $('railBack').disabled = rail.scrollLeft <= 1;
+    $('railNext').disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1;
+  }
+  rail.addEventListener('scroll', updateRail, { passive: true });
+  window.addEventListener('resize', updateRail);
+  $('railBack').onclick = () => rail.scrollBy({ left: -rail.clientWidth });
+  $('railNext').onclick = () => rail.scrollBy({ left: rail.clientWidth });
+  updateRail();
+
   function switchTab(next) {
     activeTab = next;
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('on', b.dataset.tab === next));
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      const selected = b.dataset.tab === next;
+      b.classList.toggle('on', selected);
+      if (selected) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
     document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'tab-' + next));
     const activeBtn = document.querySelector(`.nav-btn[data-tab="${next}"]`);
+    if (activeBtn && rail.scrollWidth > rail.clientWidth) {
+      activeBtn.scrollIntoView({block:'nearest', inline:'nearest'});
+    }
     const topTitles = {
       home: 'Home', notifications: 'Notifications', messages: 'Messages',
       calls: 'Calls', photos: 'Photos & Files', mirror: 'Apps & Mirror',
       remote: 'Deck & Touchpad', pc: 'This PC', timeline: 'Timeline',
       guide: 'Features guide', settings: 'Settings'
     };
+    $('workspace').scrollTop = 0;
     $('topTitle').textContent = topTitles[next] || (activeBtn ? activeBtn.dataset.title : 'Home');
     $('btnCustomizeHome').hidden = next !== 'home';
     if (next !== 'home') setCustomizeMode(false);
@@ -506,7 +537,7 @@
     const st = $('silBatState');
     const sNet = $('silNet');
     if (sNet) sNet.textContent = net || 'Wi-Fi';
-    if (!Number.isFinite(Number(pct))) {
+    if (pct == null || !Number.isFinite(Number(pct))) {
       txt.textContent = '--%';
       st.textContent = 'Ready';
       ring.style.strokeDashoffset = 163.36;
@@ -537,6 +568,7 @@
     clear(box);
     const active = selectedDevice(list);
     const activeKey = deviceKey(active);
+    document.querySelector('.device-path').hidden = !active?.paired;
 
     if (active) {
       const fName = friendlyDeviceName(active);
@@ -556,6 +588,8 @@
         actWrap.hidden = true;
       }
     } else {
+      $('heroBatChip').hidden = true;
+      $('activeIpNote').textContent = 'Discovery active';
       $('heroPhoneName').textContent = 'No phone paired yet';
       $('heroPhoneSub').textContent = 'Connect a phone over Wi-Fi or USB';
       $('topDevPill').hidden = true;
@@ -1058,7 +1092,7 @@
       return;
     }
     filtered.forEach(n => {
-      const it = el('div', 'feed-item');
+      const it = el('button', 'feed-item');
       const av = el('div', 'av', initials(n.appName || 'N'));
       const info = el('div', 'row-info');
       info.appendChild(el('strong', '', n.title || n.appName || 'Notification'));
@@ -1161,7 +1195,7 @@
     }
     list.forEach(t => {
       const title = t.name || t.contact || t.address || 'Conversation';
-      const it = el('div', 'feed-item' + (activeThread && activeThread.threadId === t.threadId ? ' on' : ''));
+      const it = el('button', 'feed-item' + (activeThread && activeThread.threadId === t.threadId ? ' on' : ''));
       it.appendChild(el('div', 'av', initials(title)));
       const info = el('div', 'row-info');
       info.appendChild(el('strong', '', title));
@@ -1295,6 +1329,7 @@
       const cb = el('button', 'tonal xs', 'Dial');
       cb.onclick = ev => { ev.stopPropagation(); apiJson('/api/phone/calls/action', ringPayload({ op: 'dial', number: entry.number })).then(() => say('Dialing ' + entry.number)).catch(e => say(e.message, 'err')); };
       it.append(info, cb);
+      enableKeys(it);
       it.onclick = () => { $('dialInput').value = entry.number || ''; matchDialContact(); };
       recentBox.appendChild(it);
     });
@@ -1310,6 +1345,7 @@
       const cb = el('button', 'tonal xs', 'Call');
       cb.onclick = ev => { ev.stopPropagation(); apiJson('/api/phone/calls/action', ringPayload({ op: 'dial', number: ct.number })).then(() => say('Dialing ' + ct.number)).catch(e => say(e.message, 'err')); };
       it.append(info, cb);
+      enableKeys(it);
       it.onclick = () => { $('dialInput').value = ct.number || ''; matchDialContact(); };
       ctBox.appendChild(it);
     });
@@ -1529,6 +1565,7 @@
       info.appendChild(el('span', '', it.isDir ? 'Folder' : `${it.size || 0} B`));
       row.appendChild(info);
       if (it.isDir) {
+        enableKeys(row);
         row.onclick = () => browsePhoneStorage(it.path);
       } else {
         const dl = el('button', 'tonal xs', 'Download');
@@ -1569,7 +1606,15 @@
 
   /* TRANSFERS, OUTBOX & LOCALSEND */
   async function loadFiles() {
-    const data = await apiJson('/api/files/all').catch(() => ({ inbox: [], outbox: [] }));
+    const data = await apiJson('/api/files/all').catch(() => null);
+    if (!data) {
+      for (const id of ['inboxList', 'outboxList']) {
+        const retry = el('button', 'ghost sm', 'Retry');
+        retry.onclick = loadFiles;
+        $(id).replaceChildren(el('span', 'hint', 'Could not load files.'), retry);
+      }
+      return;
+    }
     if (data.inboxDir) $('inboxDirLabel').textContent = data.inboxDir;
     renderFileList($('inboxList'), data.inbox || [], 'inbox');
     renderFileList($('outboxList'), data.outbox || [], 'outbox');
@@ -1590,9 +1635,12 @@
       dl.href = authUrl(`/api/download?box=${boxKind}&name=${encodeURIComponent(f.name)}`);
       dl.download = f.name;
       const del = el('button', 'ghost xs', 'Remove');
-      del.onclick = () => apiJson('/api/files/delete', { name: f.name, box: boxKind })
+      del.onclick = () => {
+        if (!confirm('Remove ' + f.name + ' from this PC?')) return;
+        apiJson('/api/files/delete', { name: f.name, box: boxKind })
         .then(() => { say('Removed ' + f.name); loadFiles(); })
         .catch(e => say(e.message, 'err'));
+      };
       acts.append(dl, del);
       row.append(info, acts);
       box.appendChild(row);
@@ -1702,6 +1750,7 @@
       info.appendChild(el('span', '', ent.isDir ? 'Folder' : `${ent.size || 0} B`));
       row.appendChild(info);
       if (ent.isDir) {
+        enableKeys(row);
         row.onclick = () => browsePcFolder(ent.path);
       } else {
         const dl = el('a', 'btn tonal xs', 'Open');

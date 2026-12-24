@@ -1,33 +1,30 @@
 //! Palette and painting helpers for the native desktop window.
 //!
-//! One accent, a deep desaturated base, translucent surfaces, hairline inner
-//! strokes, and two slow ambient blobs behind everything.
+//! Quiet graphite surfaces with plum reserved for connection state and actions.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Mesh as _Mesh, Pos2, Rect, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2,
 };
 
-/// Translucent scrim so the acrylic backdrop stays visible behind the panels.
-pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(7, 9, 11, 168);
-pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(16, 18, 23, 214);
-pub const SURFACE_SOFT: Color32 = Color32::from_rgba_premultiplied(13, 15, 19, 170);
-pub const HAIRLINE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 20);
-pub const HAIRLINE_DIM: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 10);
-pub const TEXT: Color32 = Color32::from_rgb(232, 239, 243);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(174, 186, 196);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(153, 168, 179);
+pub const SCRIM: Color32 = Color32::from_rgb(17, 17, 19);
+pub const SURFACE: Color32 = Color32::from_rgb(26, 26, 29);
+pub const SURFACE_SOFT: Color32 = Color32::from_rgb(33, 33, 37);
+pub const HAIRLINE: Color32 = Color32::from_rgb(58, 58, 63);
+pub const HAIRLINE_DIM: Color32 = Color32::from_rgb(46, 46, 50);
+pub const TEXT: Color32 = Color32::from_rgb(245, 244, 241);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(195, 194, 201);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(166, 165, 174);
 pub const ACCENT: Color32 = Color32::from_rgb(231, 166, 196);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(243, 201, 220);
 pub const ACCENT_INK: Color32 = Color32::from_rgb(43, 17, 25);
-pub const ACCENT_STRONG: Color32 = Color32::from_rgb(180, 92, 126);
 pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(28, 20, 24, 31);
 pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(83, 60, 71, 92);
 pub const DANGER: Color32 = Color32::from_rgb(228, 119, 107);
 pub const WARN: Color32 = Color32::from_rgb(226, 183, 106);
 
-pub const RADIUS: u8 = 18;
-pub const RADIUS_SMALL: u8 = 11;
+pub const RADIUS: u8 = 10;
+pub const RADIUS_SMALL: u8 = 6;
 
 pub fn heading(size: f32) -> FontId {
     FontId::proportional(size)
@@ -41,21 +38,10 @@ pub fn mono(size: f32) -> FontId {
     FontId::monospace(size)
 }
 
-/// Fills the whole window with the base colour plus the two ambient blobs.
-/// Static on purpose: an animated acrylic backdrop repaints the whole window
-/// every frame and costs a core on integrated graphics.
 pub fn ambient(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, 0.0, SCRIM);
-    let w = rect.width().max(1.0);
-    let h = rect.height().max(1.0);
-    let a = Pos2::new(rect.left() + w * 0.30, rect.top() + h * 0.18);
-    let b = Pos2::new(rect.left() + w * 0.78, rect.top() + h * 0.86);
-    radial_blob(painter, a, w * 0.55, ACCENT, 26);
-    radial_blob(painter, b, w * 0.45, ACCENT_STRONG, 20);
 }
 
-/// Draws the ForwardClash mark inside a square rect. Geometry comes from
-/// `assets/brand/logo.svg` at a 512 grid.
 pub fn logo(painter: &egui::Painter, rect: Rect) {
     let scale = rect.width() / 512.0;
     let radius = (96.0 * scale).round().clamp(2.0, 255.0) as u8;
@@ -76,22 +62,6 @@ pub fn logo(painter: &egui::Painter, rect: Rect) {
         ACCENT_INK,
         Stroke::NONE,
     ));
-}
-
-pub fn radial_blob(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32, alpha: u8) {
-    let mut mesh = _Mesh::default();
-    let center_color = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha);
-    let edge = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
-    mesh.colored_vertex(center, center_color);
-    let steps = 40;
-    for i in 0..=steps {
-        let angle = std::f32::consts::TAU * i as f32 / steps as f32;
-        mesh.colored_vertex(center + Vec2::new(angle.cos(), angle.sin()) * radius, edge);
-        if i > 0 {
-            mesh.add_triangle(0, i as u32, i as u32 + 1);
-        }
-    }
-    painter.add(mesh);
 }
 
 pub fn card<R>(
@@ -120,7 +90,7 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32, dot: bool) {
     );
     ui.painter().rect_filled(
         rect,
-        CornerRadius::same(9),
+        CornerRadius::same(RADIUS_SMALL),
         Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 26),
     );
     let mut x = rect.left() + pad.x;
@@ -340,7 +310,7 @@ pub fn row(ui: &mut Ui, title: &str, subtitle: &str, active: bool) -> egui::Resp
             Pos2::new(left, rect.center().y),
             Align2::LEFT_CENTER,
             title,
-            body(12.5),
+            body(13.0),
             if active { TEXT } else { TEXT_DIM },
         );
     } else {
@@ -348,7 +318,7 @@ pub fn row(ui: &mut Ui, title: &str, subtitle: &str, active: bool) -> egui::Resp
             Pos2::new(left, rect.top() + 7.0),
             Align2::LEFT_TOP,
             title,
-            body(12.5),
+            body(13.0),
             TEXT,
         );
         painter.text(
@@ -366,7 +336,7 @@ pub fn row(ui: &mut Ui, title: &str, subtitle: &str, active: bool) -> egui::Resp
 }
 
 pub fn pill_button(ui: &mut Ui, text: &str, kind: PillKind) -> egui::Response {
-    let font = body(12.5);
+    let font = body(13.0);
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font.clone(), TEXT);
@@ -384,12 +354,12 @@ pub fn pill_button(ui: &mut Ui, text: &str, kind: PillKind) -> egui::Response {
     };
     ui.painter().rect_filled(
         rect,
-        CornerRadius::same(9),
+        CornerRadius::same(RADIUS_SMALL),
         if hovered { hover_fill } else { fill },
     );
     ui.painter().rect_stroke(
         rect,
-        CornerRadius::same(9),
+        CornerRadius::same(RADIUS_SMALL),
         Stroke::new(
             1.0_f32,
             if hovered && kind == PillKind::Ghost {

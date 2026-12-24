@@ -18,26 +18,25 @@ beat expression, and familiar patterns earn their place.
 
 | Token | Hex | Use |
 |---|---|---|
-| `accent` | `#E7A6C4` | Selection, links, focus ring, one action per view. 9.19:1 on surface |
+| `accent` | `#E7A6C4` | Selection, links, focus ring, one action per view. |
 | `accent-hover` | `#F3C9DC` | Hover on accent text and outline buttons |
 | `accent-strong` | `#B45C7E` | Fills and strokes only. 4.12:1 on surface, so never small text |
 | `accent-ink` | `#2B1119` | Text and icons placed on the accent field |
-| `base` | `#0B0D10` | Window backdrop, page background |
-| `surface` | `#13161C` | Cards, rails, sheets |
-| `raised` | `#262B36` | Nested rows, inputs, chips on surface |
+| `base` | `#111113` | Window backdrop, page background |
+| `surface` | `#1A1A1D` | Cards, rails, sheets |
+| `raised` | `#212125` | Nested rows, inputs, chips on surface |
 | `hairline` | `rgb(255 255 255 / 8%)` | Card and input borders |
-| `text` | `#E8EFF3` | Primary text. 15.59:1 on surface |
-| `text-secondary` | `#AEBAC4` | Labels, captions. 9.16:1 |
-| `text-muted` | `#99A8B3` | Hints, timestamps. 7.42:1 |
-| `danger` | `#E4776B` | Destructive actions and errors. 6.17:1 |
-| `warn` | `#E2B36A` | Pending and attention states. 9.39:1 |
+| `text` | `#F5F4F1` | Primary text. |
+| `text-secondary` | `#C3C2C9` | Labels, captions. |
+| `text-muted` | `#A6A5AE` | Hints, timestamps. |
+| `danger` | `#E4776B` | Destructive actions and errors. |
+| `warn` | `#E2B36A` | Pending and attention states. |
 
 Rules:
 
 - One accent per screen. If two controls compete for attention, one is secondary.
 - Colour never carries meaning alone: pair it with an icon or a word.
-- No gradients except the two static ambient blobs behind the hub window, which
-  exist to keep the acrylic backdrop from looking flat.
+- Keep the workspace flat. The paired phone, desktop and exchange arrows identify the connection.
 
 ## Type
 
@@ -58,12 +57,11 @@ companion. Numbers in a column are tabular.
 ## Space and shape
 
 - Spacing scale: 4, 8, 12, 16, 24, 32. Section gap 14, card padding 16, row gap 6.
-- Radii: cards and panels 18, rows and buttons 11, chips 9. Nothing sharper than 9
-  except hairline separators.
+- Radii: cards and panels 10, rows and buttons 6, chips 5.
 - Elevation is a hairline plus one step of surface lightness. No drop shadows
   except the native window's own frame shadow.
 - Minimums: 34 px pill buttons, 38 px single-line rows, 48 px rows with a second
-  line, 44 px rail items. Every target grows to 44 px on touch surfaces.
+  line, 44 px rail items. Use 44 px web touch targets and 48 dp Android targets.
 
 ## Focus, keyboard, motion
 
@@ -78,14 +76,14 @@ companion. Numbers in a column are tabular.
 
 ## Components
 
-- **Card**: `surface` fill, hairline border, 18 radius, 16 padding, 14 gap between
+- **Card**: `surface` fill, hairline border, 10 radius, 16 padding, 14 gap between
   cards. Never nest a card in a card; use `raised` rows inside.
 - **Pill button**: 34 high, 16 horizontal padding, 13 label. Primary uses
   `accent` fill with `accent-ink` text; ghost uses transparent fill, hairline
   border, `text-secondary` label. One primary per card.
-- **Row**: full width, one clickable widget, 11 radius, `raised` fill, active row
+- **Row**: full width, one clickable widget, 6 radius, `raised` fill, active row
   uses the accent at 12% and an accent hairline.
-- **Chip**: 9 radius, 10 horizontal padding, dot plus text, 26% accent tint.
+- **Chip**: 5 radius, 10 horizontal padding, dot plus text, 26% accent tint.
 - **Field**: `raised` fill, hairline border, 2 px accent on focus, label above the
   field, error text below it in `danger`.
 - **Empty state**: one sentence of cause, one of action, no illustration.
