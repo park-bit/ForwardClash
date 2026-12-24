@@ -1081,11 +1081,12 @@
     clear(body);
 
     const head = el('div', 'card-head');
-    head.appendChild(el('h3', '', `${n.appName || 'App'}: ${n.title || ''}`));
+    head.appendChild(el('span', 'hint', n.appName || 'App'));
     const ds = el('button', 'ghost sm', 'Dismiss');
     ds.onclick = () => { dismissLocalNotif(n); body.hidden = true; $('notifDetailEmpty').hidden = false; };
     head.appendChild(ds);
     body.appendChild(head);
+    if (n.title) body.appendChild(el('h3', '', n.title));
     body.appendChild(el('p', '', n.text || ''));
 
     if (n.otp) {
@@ -2421,8 +2422,10 @@
     const list = PALETTE_CMDS.filter(c => c.name.toLowerCase().includes(q));
     const box = $('palList');
     clear(box);
+    if (!list.length) box.appendChild(el('span', 'empty', 'No matching commands'));
     list.forEach((c, i) => {
-      const it = el('div', 'row-item click' + (i === paletteIdx ? ' on' : ''));
+      const it = el('button', 'row-item click' + (i === paletteIdx ? ' on' : ''));
+      it.type = 'button';
       it.appendChild(el('strong', '', c.name));
       it.onclick = () => { $('palette').hidden = true; c.run(); };
       box.appendChild(it);
@@ -2436,7 +2439,22 @@
     $('palInput').focus();
   }
   $('openPalette').onclick = openPalette;
-  $('palInput').oninput = renderPalette;
+  $('palInput').oninput = () => { paletteIdx = 0; renderPalette(); };
+  $('palInput').onkeydown = e => {
+    const items = $('palList').querySelectorAll('button');
+    if (!items.length || e.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!e.repeat) items[paletteIdx].click();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    items[paletteIdx].classList.remove('on');
+    paletteIdx = (paletteIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[paletteIdx].classList.add('on');
+    items[paletteIdx].scrollIntoView({block: 'nearest'});
+  };
   $('palette').onclick = e => { if (e.target === $('palette')) $('palette').hidden = true; };
 
   /* TOP BAR, CUSTOMIZE, PROMO, PAIR GATE & KEYBOARD */

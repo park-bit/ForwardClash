@@ -53,8 +53,11 @@
 
 <div class="shell">
   <aside class="rail" aria-label="Primary navigation">
-    <div class="brand-badge" title="ForwardClash">
-      <svg aria-hidden="true"><use href="#i-mark"/></svg>
+    <div class="rail-brand">
+      <div class="brand-badge" title="ForwardClash">
+        <svg aria-hidden="true"><use href="#i-mark"/></svg>
+      </div>
+      <strong>ForwardClash</strong>
     </div>
 
     <nav class="nav-list" role="tablist">
@@ -102,7 +105,7 @@
 
     <div class="rail-spacer"></div>
     <button id="openPairFab" class="pair-fab" type="button" title="Pair or switch device" aria-label="Pair or switch device">
-      <svg><use href="#i-plus"/></svg>
+      <svg><use href="#i-plus"/></svg><span>Pair device</span>
     </button>
   </aside>
 
@@ -465,6 +468,8 @@
                   <button id="nfAll" class="chip on" type="button">All</button>
                   <button id="nfMsg" class="chip" type="button">Messages</button>
                   <button id="nfCode" class="chip" type="button">Codes</button>
+                  </div>
+                <div class="chips">
                   <button id="notifModeActive" class="chip on" type="button">Active</button>
                   <button id="notifModeHist" class="chip" type="button">History</button>
                 </div>
@@ -1047,8 +1052,9 @@
 <!-- COMMAND PALETTE -->
 <div id="palette" class="modal" hidden>
   <div class="modal-card">
-    <input id="palInput" type="search" placeholder="Search commands, pages, apps, or themes..." autocomplete="off">
+    <input aria-label="Search commands" id="palInput" type="search" placeholder="Search commands, pages, apps, or themes..." autocomplete="off">
     <div id="palList" class="stack"></div>
+    <div class="hint">↑ ↓ &nbsp; Navigate &nbsp; · &nbsp; Enter &nbsp; Select &nbsp; · &nbsp; Esc &nbsp; Close</div>
   </div>
 </div>
 
