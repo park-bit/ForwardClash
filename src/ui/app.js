@@ -355,7 +355,7 @@
       activeBtn.scrollIntoView({block:'nearest', inline:'nearest'});
     }
     const topTitles = {
-      home: 'Home', notifications: 'Notifications', messages: 'Messages',
+      home: 'Workspace', notifications: 'Notifications', messages: 'Messages',
       calls: 'Calls', photos: 'Photos & Files', mirror: 'Apps & Mirror',
       remote: 'Deck & Touchpad', pc: 'This PC', timeline: 'Timeline',
       guide: 'Features guide', settings: 'Settings'
@@ -826,6 +826,21 @@
     mirrorDevice(mirrorTarget())
       .then(() => say('Launched screen mirror'))
       .catch(e => say(e.message, 'err'));
+  };
+  $('openTransfers').onclick = () => {
+    switchTab('photos');
+    $('pfTabTransfers').click();
+  };
+  const sendPad = $('qaSendFilesBtn');
+  sendPad.ondragover = event => {
+    event.preventDefault();
+    sendPad.classList.add('drag');
+  };
+  sendPad.ondragleave = () => sendPad.classList.remove('drag');
+  sendPad.ondrop = event => {
+    event.preventDefault();
+    sendPad.classList.remove('drag');
+    if (event.dataTransfer.files.length) uploadFiles(event.dataTransfer.files, 'outbox');
   };
   $('qaSendFilesBtn').onclick = () => $('qaQuickFileInput').click();
   $('qaQuickFileInput').onchange = e => {
@@ -1670,7 +1685,16 @@
           $('bar').value = ev.loaded / ev.total;
         }
       };
-      xhr.onload = next;
+      function failed() {
+        $('upBox').hidden = true;
+        loadFiles();
+        say('Upload stopped at ' + f.name + '. Choose the remaining files to retry.', 'err');
+      }
+      xhr.onerror = failed;
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) next();
+        else failed();
+      };
       xhr.send(f);
     }
     next();
@@ -1996,7 +2020,7 @@
   $('dSaveBtn').onclick = async () => {
     try {
       const cur = deckTilesCache.slice();
-      cur.push({ id: 't_' + Date.now(), label: $('dLabel').value || 'Action', action: $('dAction').value, arg: $('dArg').value, icon: 'bolt', color: '#E7A6C4' });
+      cur.push({ id: 't_' + Date.now(), label: $('dLabel').value || 'Action', action: $('dAction').value, arg: $('dArg').value, icon: 'bolt', color: '#CDF568' });
       await apiJson('/api/deck', { tiles: cur });
       $('deckEditor').hidden = true;
       $('dLabel').value = '';

@@ -1,25 +1,25 @@
 //! Palette and painting helpers for the native desktop window.
 //!
-//! Quiet graphite surfaces with plum reserved for connection state and actions.
+//! Quiet graphite surfaces with citron reserved for connection state and actions.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2,
 };
 
-pub const SCRIM: Color32 = Color32::from_rgb(17, 17, 19);
-pub const SURFACE: Color32 = Color32::from_rgb(26, 26, 29);
-pub const SURFACE_SOFT: Color32 = Color32::from_rgb(33, 33, 37);
+pub const SCRIM: Color32 = Color32::from_rgb(16, 18, 14);
+pub const SURFACE: Color32 = Color32::from_rgb(25, 29, 21);
+pub const SURFACE_SOFT: Color32 = Color32::from_rgb(37, 43, 32);
 pub const HAIRLINE: Color32 = Color32::from_rgb(58, 58, 63);
 pub const HAIRLINE_DIM: Color32 = Color32::from_rgb(46, 46, 50);
 pub const TEXT: Color32 = Color32::from_rgb(245, 244, 241);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(195, 194, 201);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(166, 165, 174);
-pub const ACCENT: Color32 = Color32::from_rgb(231, 166, 196);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(243, 201, 220);
-pub const ACCENT_INK: Color32 = Color32::from_rgb(43, 17, 25);
-pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(28, 20, 24, 31);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(83, 60, 71, 92);
+pub const ACCENT: Color32 = Color32::from_rgb(205, 245, 104);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(222, 255, 145);
+pub const ACCENT_INK: Color32 = Color32::from_rgb(23, 32, 8);
+pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(25, 30, 13, 31);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(74, 88, 38, 92);
 pub const DANGER: Color32 = Color32::from_rgb(228, 119, 107);
 pub const WARN: Color32 = Color32::from_rgb(226, 183, 106);
 

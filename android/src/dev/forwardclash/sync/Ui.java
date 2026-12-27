@@ -22,21 +22,21 @@ import android.widget.TextView;
  */
 final class Ui {
     // Colour tokens
-    static final int BASE = 0xFF111113;
-    static final int SURFACE = 0xFF1A1A1D;
-    static final int RAISED = 0xFF212125;
+    static final int BASE = 0xFF10120E;
+    static final int SURFACE = 0xFF191D15;
+    static final int RAISED = 0xFF252B20;
     static final int HAIRLINE = 0x14FFFFFF; // rgb(255 255 255 / 8%)
     static final int TEXT = 0xFFF5F4F1;
     static final int TEXT_SECONDARY = 0xFFC3C2C9;
     static final int TEXT_MUTED = 0xFFA6A5AE;
-    static final int ACCENT = 0xFFE7A6C4;
-    static final int ACCENT_HOVER = 0xFFF3C9DC;
-    static final int ACCENT_STRONG = 0xFFB45C7E;
-    static final int ACCENT_INK = 0xFF2B1119;
+    static final int ACCENT = 0xFFCDF568;
+    static final int ACCENT_HOVER = 0xFFDEFF91;
+    static final int ACCENT_STRONG = 0xFF73952F;
+    static final int ACCENT_INK = 0xFF172008;
     static final int DANGER = 0xFFE4776B;
     static final int WARN = 0xFFE2B36A;
-    static final int ACCENT_TINT = 0x1FE7A6C4; // accent at 12%
-    static final int ACCENT_TINT_PRESSED = 0x33E7A6C4; // accent at 20%
+    static final int ACCENT_TINT = 0x1FCDF568; // accent at 12%
+    static final int ACCENT_TINT_PRESSED = 0x33CDF568; // accent at 20%
     static final int DANGER_TINT = 0x1FE4776B;
 
     // Space and shape

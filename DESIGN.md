@@ -9,8 +9,8 @@ beat expression, and familiar patterns earn their place.
 ## Brand
 
 - Name: **ForwardClash**. Mark: two solid opposing arrows, the upper one pointing
-  right, the lower pointing left, on a plum blossom rounded square.
-- Field `#E7A6C4`, ink `#2B1119` (8.9:1). Never place white on the plum field;
+  right, the lower pointing left, on a citron rounded square.
+- Field `#CDF568`, ink `#172008` (8.9:1). Never place white on the plum field;
   never place the mark on a light background without the field.
 - The mark reads as exchange, not as a play button, so the arrows stay horizontal.
 
@@ -18,13 +18,13 @@ beat expression, and familiar patterns earn their place.
 
 | Token | Hex | Use |
 |---|---|---|
-| `accent` | `#E7A6C4` | Selection, links, focus ring, one action per view. |
-| `accent-hover` | `#F3C9DC` | Hover on accent text and outline buttons |
-| `accent-strong` | `#B45C7E` | Fills and strokes only. 4.12:1 on surface, so never small text |
-| `accent-ink` | `#2B1119` | Text and icons placed on the accent field |
-| `base` | `#111113` | Window backdrop, page background |
-| `surface` | `#1A1A1D` | Cards, rails, sheets |
-| `raised` | `#212125` | Nested rows, inputs, chips on surface |
+| `accent` | `#CDF568` | Selection, links, focus ring, one action per view. |
+| `accent-hover` | `#DEFF91` | Hover on accent text and outline buttons |
+| `accent-strong` | `#73952F` | Fills and strokes only. 4.12:1 on surface, so never small text |
+| `accent-ink` | `#172008` | Text and icons placed on the accent field |
+| `base` | `#10120E` | Window backdrop, page background |
+| `surface` | `#191D15` | Cards, rails, sheets |
+| `raised` | `#252B20` | Nested rows, inputs, chips on surface |
 | `hairline` | `rgb(255 255 255 / 8%)` | Card and input borders |
 | `text` | `#F5F4F1` | Primary text. |
 | `text-secondary` | `#C3C2C9` | Labels, captions. |

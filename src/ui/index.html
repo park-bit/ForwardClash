@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="ForwardClash desktop hub for Wi-Fi and USB phone continuity: clipboard sync, notifications, messages, calls, photos, app windows, mirroring, and remote control.">
-<meta name="theme-color" content="#0B0D10">
+<meta name="theme-color" content="#10120E">
 <title>ForwardClash</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -114,7 +114,7 @@
   <div class="content-wrap">
     <header class="top">
       <div class="top-left">
-        <h1 id="topTitle">Home</h1>
+        <h1 id="topTitle">Workspace</h1>
         <span id="status" class="status-pill" role="status"><span class="dot"></span><span id="statusText">Ready</span></span>
         <span id="topDevPill" class="chip subtle" hidden></span>
       </div>
@@ -160,6 +160,104 @@
         <div id="homeBento" class="home-bento">
           <!-- Main column -->
           <div id="homeColMain" class="home-col">
+            <!-- 4-TILE QUICK ACTION STRIP -->
+            <div class="quick-strip" data-card-id="quick" data-title="Quick Actions">
+              <button id="qaSendFilesBtn" class="send-pad" type="button">
+                <svg aria-hidden="true" viewBox="0 0 320 240" preserveAspectRatio="xMaxYMid slice" class="flight">
+                  <defs>
+                    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse">
+                      <circle r="2" cx="3" cy="3" fill="currentColor"/>
+                    </pattern>
+                  </defs>
+                  <path fill="url(#dots)" d="M0 240Q128 215 185 74T380 0V240Z"/>
+                  <path fill="currentColor" d="M70 135L282 36 220 212 173 157 136 191 140 144Z"/>
+                  <path fill="var(--primary)" d="M135 145L258 56 166 154 140 180 151 150Z"/>
+                </svg>
+                <strong>Send files</strong>
+                <span>Drop here or choose from this device</span>
+                <span class="choose-files">Choose files <svg><use href="#i-plus"/></svg></span>
+              </button>
+              <button id="openTransfers" class="quick-tile" type="button">
+                <div class="qt-top"><svg><use href="#i-folder"/></svg></div>
+                <span>Transfers</span>
+              </button>
+              <button id="btnMirrorQuick" class="quick-tile" type="button">
+                <div class="qt-top">
+                  <svg><use href="#i-mirror"/></svg>
+                  <svg class="qt-sub"><use href="#i-apps"/></svg>
+                </div>
+                <span>Mirror screen</span>
+              </button>
+
+              <button id="qaSendClipBtn" class="quick-tile" type="button">
+                <div class="qt-top">
+                  <svg><use href="#i-clip"/></svg>
+                </div>
+                <span>Send clipboard</span>
+              </button>
+              <button id="btnRingPhone" class="quick-tile" type="button">
+                <div class="qt-top">
+                  <svg><use href="#i-bell"/></svg>
+                </div>
+                <span id="qaRingLabel">Find phone</span>
+              </button>
+              <input id="qaQuickFileInput" type="file" multiple hidden>
+            </div>
+
+            <!-- NOTIFICATIONS FEED ON HOME -->
+            <!-- CLIPBOARD BRIDGE ON HOME -->
+            <article class="bento-card" data-card-id="clipboard" data-title="Clipboard Bridge">
+              <div class="card-head">
+                <h3>Clipboard bridge</h3>
+                <div class="btn-row">
+                  <span id="clipMetaBadge" class="chip" hidden></span>
+                  <button id="homeCopyBtn" class="ghost sm" type="button">Copy</button>
+                  <button id="homeRefreshClip" class="ghost sm" type="button">Pull</button>
+                  <button id="stageExplorerFiles" class="ghost sm" type="button">Stage files</button>
+                  <button type="button" class="ghost xs card-hide-btn">Hide</button>
+                </div>
+              </div>
+              <div id="clipPreviewBox" class="clip-preview">
+                <p id="clipInText" class="clip-text muted">Nothing on the clipboard yet</p>
+                <div id="clipImgWrap" class="clip-img-box" hidden>
+                  <img id="clipInImg" src="/icon.svg" alt="Synced clipboard image">
+                  <div class="btn-row">
+                    <a id="clipSaveImg" class="btn tonal sm" download="clipboard.png">Save image</a>
+                  </div>
+                </div>
+              </div>
+              <div id="clipEntities" class="chips"></div>
+              <div class="inline-form">
+                <input id="clipOut" type="text" placeholder="Push text or URL to phone and PC clipboard..." aria-label="Push text or URL to phone and PC clipboard">
+                <label class="btn ghost sm" for="clipPicInput">Image</label>
+                <input id="clipPicInput" type="file" accept="image/*" hidden>
+                <button id="clipSendBtn" class="primary sm" type="button">Push</button>
+              </div>
+            </article>
+            <article class="bento-card" data-card-id="notifs" data-title="Notifications">
+              <div class="card-head">
+                <h3>Notifications <span id="homeNotifCount" class="count-pill">0</span></h3>
+                <div class="btn-row">
+                  <button id="homeOpenAlertsBtn" class="ghost sm" type="button">History</button>
+                  <button id="homeClearAlertsBtn" class="tonal sm" type="button">Clear all</button>
+                  <button type="button" class="ghost xs card-hide-btn" title="Hide card">Hide</button>
+                </div>
+              </div>
+              <div id="homeUndoBanner" class="undo-bar" hidden>
+                <span id="homeUndoText">Notification dismissed</span>
+                <button id="homeUndoBtn" class="tonal xs" type="button">Undo</button>
+                <button id="homeUndoClose" class="icon-btn sm" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+              </div>
+              <div id="homeRecentAlerts" class="notif-stack">
+                <div class="empty">No active phone alerts</div>
+              </div>
+            </article>
+
+
+          </div>
+
+          <!-- Side column -->
+          <div id="homeColSide" class="home-col">
             <!-- HERO PHONE + MEDIA -->
             <article class="bento-card hero-phone" data-card-id="hero" data-title="Device & Now Playing">
               <div class="card-edit-bar">
@@ -238,90 +336,7 @@
               </div>
             </article>
 
-            <!-- 4-TILE QUICK ACTION STRIP -->
-            <div class="quick-strip" data-card-id="quick" data-title="Quick Actions">
-              <button id="btnMirrorQuick" class="quick-tile" type="button">
-                <div class="qt-top">
-                  <svg><use href="#i-mirror"/></svg>
-                  <svg class="qt-sub"><use href="#i-apps"/></svg>
-                </div>
-                <span>Mirror screen</span>
-              </button>
-              <button id="qaSendFilesBtn" class="quick-tile" type="button">
-                <div class="qt-top">
-                  <svg><use href="#i-send"/></svg>
-                  <svg class="qt-sub"><use href="#i-folder"/></svg>
-                </div>
-                <span>Send files</span>
-              </button>
-              <button id="qaSendClipBtn" class="quick-tile" type="button">
-                <div class="qt-top">
-                  <svg><use href="#i-clip"/></svg>
-                </div>
-                <span>Send clipboard</span>
-              </button>
-              <button id="btnRingPhone" class="quick-tile" type="button">
-                <div class="qt-top">
-                  <svg><use href="#i-bell"/></svg>
-                </div>
-                <span id="qaRingLabel">Find phone</span>
-              </button>
-              <input id="qaQuickFileInput" type="file" multiple hidden>
-            </div>
 
-            <!-- NOTIFICATIONS FEED ON HOME -->
-            <article class="bento-card" data-card-id="notifs" data-title="Notifications">
-              <div class="card-head">
-                <h3>Notifications <span id="homeNotifCount" class="count-pill">0</span></h3>
-                <div class="btn-row">
-                  <button id="homeOpenAlertsBtn" class="ghost sm" type="button">History</button>
-                  <button id="homeClearAlertsBtn" class="tonal sm" type="button">Clear all</button>
-                  <button type="button" class="ghost xs card-hide-btn" title="Hide card">Hide</button>
-                </div>
-              </div>
-              <div id="homeUndoBanner" class="undo-bar" hidden>
-                <span id="homeUndoText">Notification dismissed</span>
-                <button id="homeUndoBtn" class="tonal xs" type="button">Undo</button>
-                <button id="homeUndoClose" class="icon-btn sm" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button>
-              </div>
-              <div id="homeRecentAlerts" class="notif-stack">
-                <div class="empty">No active phone alerts</div>
-              </div>
-            </article>
-
-            <!-- CLIPBOARD BRIDGE ON HOME -->
-            <article class="bento-card" data-card-id="clipboard" data-title="Clipboard Bridge">
-              <div class="card-head">
-                <h3>Clipboard bridge</h3>
-                <div class="btn-row">
-                  <span id="clipMetaBadge" class="chip" hidden></span>
-                  <button id="homeCopyBtn" class="ghost sm" type="button">Copy</button>
-                  <button id="homeRefreshClip" class="ghost sm" type="button">Pull</button>
-                  <button id="stageExplorerFiles" class="ghost sm" type="button">Stage files</button>
-                  <button type="button" class="ghost xs card-hide-btn">Hide</button>
-                </div>
-              </div>
-              <div id="clipPreviewBox" class="clip-preview">
-                <p id="clipInText" class="clip-text muted">Nothing on the clipboard yet</p>
-                <div id="clipImgWrap" class="clip-img-box" hidden>
-                  <img id="clipInImg" src="/icon.svg" alt="Synced clipboard image">
-                  <div class="btn-row">
-                    <a id="clipSaveImg" class="btn tonal sm" download="clipboard.png">Save image</a>
-                  </div>
-                </div>
-              </div>
-              <div id="clipEntities" class="chips"></div>
-              <div class="inline-form">
-                <input id="clipOut" type="text" placeholder="Push text or URL to phone and PC clipboard..." aria-label="Push text or URL to phone and PC clipboard">
-                <label class="btn ghost sm" for="clipPicInput">Image</label>
-                <input id="clipPicInput" type="file" accept="image/*" hidden>
-                <button id="clipSendBtn" class="primary sm" type="button">Push</button>
-              </div>
-            </article>
-          </div>
-
-          <!-- Side column -->
-          <div id="homeColSide" class="home-col">
             <!-- PHONE CONTROLS -->
             <article class="bento-card" data-card-id="controls" data-title="Phone Controls">
               <div class="card-head">
@@ -904,7 +919,7 @@
           </div>
           <div class="promo-body">
             <strong>Themes: Hive, Bloom, or Graphite</strong>
-            <p class="hint">Try plum blossom on charcoal, tonal accents, or crisp paper drafting.</p>
+            <p class="hint">Try citron on olive, tonal accents, or crisp paper drafting.</p>
           </div>
           <div class="btn-row">
             <button class="ghost sm" id="promoDismissBtn" type="button">Dismiss</button>
@@ -933,7 +948,7 @@
                 <h3>Appearance</h3>
                 <div class="pref-rows">
                   <div class="pref-row">
-                    <div><strong>Theme</strong><p class="hint">Choose Hive plum, Bloom tonal, or Graphite drafting surfaces.</p></div>
+                    <div><strong>Theme</strong><p class="hint">Choose Hive citron, Bloom tonal, or Graphite drafting surfaces.</p></div>
                     <div class="seg" id="themeSeg">
                       <button type="button" data-th="bloom">Bloom</button>
                       <button type="button" data-th="hive" class="on">Hive</button>
